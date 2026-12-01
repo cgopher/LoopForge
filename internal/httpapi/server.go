@@ -30,6 +30,7 @@ import (
 	"agentflow/internal/repo"
 	"agentflow/internal/runtime"
 	"agentflow/internal/schedule"
+	"agentflow/internal/skillpackage"
 	"agentflow/internal/tracker"
 	webassets "agentflow/web"
 
@@ -172,7 +173,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		httpsHostTrust:  &httpsHostTrustHandlers{deps: d, hosts: s.HTTPSHostTrustRepo, lookupIP: net.DefaultResolver.LookupNetIP},
 		platformSetting: &platformSettingsHandlers{deps: d, envPublicURL: func() string { return notifications.PublicURL }},
 		httpHostTrust:   &gitHTTPHostTrustHandlers{deps: d, hosts: s.GitHTTPHostTrustRepo},
-		catalog:         &catalogHandlers{deps: d},
+		catalog:         &catalogHandlers{deps: d, skillImporter: skillpackage.NewGitHubClient()},
 		businessDomains: &businessDomainsHandlers{deps: d},
 		insights:        &insightsHandlers{deps: d},
 		projects:        &projectsHandlers{deps: d},
@@ -519,6 +520,8 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 	g.GET("/api/skills", api.catalog.skills)
 	g.PUT("/api/skills", api.catalog.skills)
 	g.DELETE("/api/skills", api.catalog.skills)
+	g.POST("/api/skills/import/preview", api.catalog.previewSkillImport)
+	g.POST("/api/skills/import", api.catalog.importSkill)
 	g.POST("/api/skills/:id/files", api.catalog.skillFiles)
 	g.GET("/api/skills/:id/files/*path", api.catalog.skillFile)
 	g.DELETE("/api/skills/:id/files/*path", api.catalog.skillFile)

@@ -118,6 +118,21 @@ curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -X PUT \
 
 删除技能及其 `skill_files` 二进制文件。前置条件：未共享且未被任何角色引用，否则 `409`；成功 `204`；缺少 id `400`；不存在 `404`。
 
+### `POST /api/skills/import/preview`、`POST /api/skills/import`
+
+把一个完整的技能包（`SKILL.md`、脚本、参考资料、二进制资源和可执行位）保存为当前项目的可编辑快照，不依赖 SkillHub。两个接口接受相同来源：
+
+- JSON：`{projectId,url,ref?,path?}`，`url` 只接受 `https://github.com/{owner}/{repo}`、`/tree/{ref}/{dir}` 或 `/blob/{ref}/…/SKILL.md` 形式的公开仓库地址；不接受凭据、端口、查询参数、片段或跳转。
+- `multipart/form-data`：`projectId` + 一个不超过 64 MiB 的 `.zip` 文件，可选 `path`。
+
+`preview` 需要项目读权限，只读取候选目录和 `SKILL.md` 元数据，返回 `200 {projectId,source,candidates}`；`candidates[]` 含 `path`、`name`、`description`、`suggestedId`、`fileCount`、`totalBytes` 和完整 `files[]`（`path`、`size`、`mode`）。`import` 需要项目写权限，在上面基础上可传 `id`、`name`、`description`，返回 `201 {skill,source}`。不传 `path` 时只有一个候选才能自动选择，多候选返回 `422` 和候选清单。
+
+GitHub 导入会先把 `ref` 解析成 40 位提交 SHA 再下载该提交的压缩包，`source.commit` 即本次固定版本：确认导入时用 `source.url` + `source.commit` 作为 `ref` + 选中候选的 `path`，分支后续变化不会改变结果。ZIP 会剥离一层公共顶层目录，`path` 相对剥离后的根目录，`.` 表示根目录。
+
+`id` 已存在时返回 `409`，不会覆盖任何资产；`source` 同时写入技能 `importedFrom`（`kind`、`url`、`ref`、`commit`、`path`、`filename`、`importedAt`，只由服务端写入）。导入在单个事务内创建，失败不留半个技能。
+
+限制与安全：单个技能最多 500 个文件、单文件 10 MiB、总计 64 MiB；ZIP 压缩包 64 MiB、最多 20000 个条目；multipart 请求 65 MiB；JSON 1 MiB。拒绝路径穿越、重复或仅大小写不同的路径、符号链接和其他特殊文件、加密或非 deflate/store 条目、压缩炸弹与超长元数据。整个过程只在内存中处理，不落盘解压；不执行包内脚本、不安装依赖、不共享资产、不绑定角色。包内元数据视为不可信内容。AI 助手通过 `skills_import_preview`、`skills_import` 使用同一流程，并遵循当前审批模式。
+
 ```bash
 curl -u "$AGENTFLOW_USER:$AGENTFLOW_PASS" -X PUT \
   -H 'Content-Type: application/json' \

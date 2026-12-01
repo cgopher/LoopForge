@@ -19,6 +19,7 @@ import (
 type catalogHandlers struct {
 	*deps
 	notifications *notificationHandlers
+	skillImporter skillPackageImporter
 }
 
 // canManageProjectRepositories mirrors project settings: only the project
@@ -812,11 +813,13 @@ func (h *catalogHandlers) skills(c *gin.Context) {
 				v.Files = existing.Files
 				v.Content = existing.Content
 				v.Source = existing.Source
+				v.ImportedFrom = existing.ImportedFrom
 				respond(c, h.repo.PutSkill(v))
 				return
 			}
 			v.Files = nil
 			v.Source = nil
+			v.ImportedFrom = nil
 			err := h.repo.CreateSkill(v)
 			if errors.Is(err, repo.ErrSkillExists) {
 				c.JSON(http.StatusConflict, gin.H{"error": err.Error()})

@@ -120,6 +120,22 @@ Docker LOOP nodes using a standard CLI executor first look for the CLI on the sa
 
 Access to the Docker socket is equivalent to root on the host. Two safeguards follow from that: there is no unisolated sandbox type, so every task the platform runs itself is in a sandbox (the `AGENTFLOW_LOCAL_SANDBOX` setting is gone), and only platform administrators can point a repository at a host source path. Even so, anyone who can run LOOPs can execute code in containers on this host, so only give accounts to people you trust and do not expose the service to untrusted networks. Agent CLIs also apply a bound repository's own configuration as their native rules define, including unattended LOOP runs: `AGENTS.md`/`CLAUDE.md` instructions, `.codebuddy/`, `.claude/settings.json` (hooks and environment) and `.mcp.json` can start commands or MCP servers inside the sandbox. Bind only repositories whose contents you trust. To run without the socket, remove the `docker.sock` volume from `compose.yaml`, then connect a separate Docker-capable worker or execution machine for LOOPs, including the welcome LOOP, which now runs in `generic-docker`.
 
+### Browser sidecars
+
+Images built from this checkout bundle Debian Chromium, Noto CJK and Liberation fonts, CA certificates, and `@playwright/mcp@0.0.83`. They carry the label `io.loopforge.browser="bundled-v1"` and include the browser entrypoint and CDP relay under `/opt/agentflow/`. The platform entrypoint remains `/app/bin/agentflow`; bundling does not start Chromium inside the platform service. Browser sessions still run in separate sidecar containers.
+
+The process that starts a browser sidecar selects its image in this order:
+
+1. A non-empty `AGENTFLOW_BROWSER_IMAGE` explicitly overrides browser image selection.
+2. Otherwise, `AGENTFLOW_ISOLATED_IMAGE` is reused only if it carries `io.loopforge.browser="bundled-v1"`.
+3. Otherwise, the existing standalone browser image is built lazily on first use and cached as before.
+
+For an image with the bundled-browser label (including an explicit override), the runtime starts the sidecar with `--entrypoint /opt/agentflow/entrypoint.sh`. An ordinary custom browser image without that label keeps its own entrypoint and must provide the browser sidecar services itself. Do not add the label to an image without the corresponding browser packages and assets.
+
+Compose already passes the platform image as `AGENTFLOW_ISOLATED_IMAGE` and forwards an optional `AGENTFLOW_BROWSER_IMAGE` from the environment or `.env`. Leave that override unset to use automatic detection. It intentionally does not default to the platform image: older published images without the label still need the standalone fallback. The bundle is available in source builds from this checkout and in releases built from it, not retroactively in older release tags. Native installations and connected Runners can set these variables on their own execution process; the selected image must be available to that process's Docker daemon.
+
+The first platform build now downloads browser packages and produces a larger image, but a bundled browser avoids a separate first-use browser build. Browser apt/npm layers follow the existing platform CLI and Python installation layers so a browser-only change can reuse those expensive cached layers.
+
 ### Privileged Docker sandboxes
 
 Sandbox editors can request privileged mode for an individual Docker profile under **Advanced settings**. In **Settings → Execution machines**, administrators can change **Allow privileged Docker sandboxes** for platform Workers and cloud pool machines. Owners can change it for their own connected Runner. The setting defaults to off. The saved choice applies to subsequent starts immediately, including after an upgrade from a deployment that used a startup variable.

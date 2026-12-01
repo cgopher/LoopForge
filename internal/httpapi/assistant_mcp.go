@@ -141,6 +141,31 @@ func (h *assistantHandlers) callAssistantPlatform(ctx context.Context, user doma
 	ctx = context.WithValue(ctx, requestUserContextKey{}, domainUserToAuth(user))
 	ctx = context.WithValue(ctx, assistantEditSourceContextKey{}, domain.EvoVersionChatbot)
 	input := assistantToolInput(call)
+	if op.Name == "skills_import_preview" || op.Name == "skills_import" {
+		// Scope acquisition as well as persistence before the request is sent.
+		// An output-only check would reject too late, after a foreign write.
+		if strings.TrimSpace(projectID) == "" {
+			return "", fmt.Errorf("请先选择当前项目再导入技能")
+		}
+		body, ok := input.Body.(map[string]any)
+		if !ok || body == nil {
+			return "", fmt.Errorf("技能包导入需要 JSON body")
+		}
+		if value, exists := body["projectId"]; exists {
+			if _, ok := value.(string); !ok {
+				return "", fmt.Errorf("projectId 必须是字符串")
+			}
+		}
+		if err := assistantRejectForeignProjectValue(projectID, body); err != nil {
+			return "", err
+		}
+		scoped := make(map[string]any, len(body)+1)
+		for key, value := range body {
+			scoped[key] = value
+		}
+		scoped["projectId"] = projectID
+		input.Body = scoped
+	}
 	if op.Name == "runs_start" && projectID != "" {
 		if body, ok := input.Body.(map[string]any); ok {
 			id, _ := body["projectId"].(string)
@@ -233,15 +258,27 @@ func (h *assistantHandlers) callAssistantPlatform(ctx context.Context, user doma
 			kind = "sop"
 		case "runs_start", "issues_dispatch":
 			kind = "run"
+		case "skills_import":
+			kind = "skill"
 		}
 		if kind != "" {
+			body := result.Body
+			if kind == "skill" {
+				// Import returns the created snapshot under "skill" next to its source.
+				var created struct {
+					Skill json.RawMessage `json:"skill"`
+				}
+				if json.Unmarshal(body, &created) == nil && len(created.Skill) > 0 {
+					body = created.Skill
+				}
+			}
 			var asset struct {
 				ID     string `json:"id"`
 				RunID  string `json:"runId"`
 				Name   string `json:"name"`
 				Status string `json:"status"`
 			}
-			if json.Unmarshal(result.Body, &asset) == nil {
+			if json.Unmarshal(body, &asset) == nil {
 				id := asset.ID
 				if kind == "run" && asset.RunID != "" {
 					id = asset.RunID

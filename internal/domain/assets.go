@@ -40,8 +40,23 @@ type SkillDefinition struct {
 	// Source records where an installed skill came from. A non-nil source
 	// marks the files as a read-only snapshot that only the market update
 	// flow may replace.
-	Source    *SkillSource `json:"source,omitempty"`
-	UpdatedAt time.Time    `json:"updatedAt"`
+	Source *SkillSource `json:"source,omitempty"`
+	// ImportedFrom records the initial ZIP/GitHub snapshot, not a managed
+	// marketplace subscription. These files remain editable after import.
+	ImportedFrom *SkillImportSource `json:"importedFrom,omitempty"`
+	UpdatedAt    time.Time          `json:"updatedAt"`
+}
+
+// SkillImportSource is server-owned provenance. A later local edit does not
+// change the original source; Commit pins the downloaded GitHub revision.
+type SkillImportSource struct {
+	Kind       string    `json:"kind"`
+	URL        string    `json:"url,omitempty"`
+	Ref        string    `json:"ref,omitempty"`
+	Commit     string    `json:"commit,omitempty"`
+	Path       string    `json:"path"`
+	Filename   string    `json:"filename,omitempty"`
+	ImportedAt time.Time `json:"importedAt"`
 }
 
 // SkillSourceSkillHub is the provider of skills installed from skillhub.cn.
@@ -135,20 +150,20 @@ type DockerfileDefinition struct {
 }
 
 type SandboxProfile struct {
-	ID             string            `json:"id"`
-	Name           string            `json:"name"`
-	Description    string            `json:"description,omitempty"`
-	Toolchain      string            `json:"toolchain,omitempty"`
-	ProjectID      string            `json:"projectId,omitempty"`
-	Shared         bool              `json:"shared,omitempty"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Description     string            `json:"description,omitempty"`
+	Toolchain       string            `json:"toolchain,omitempty"`
+	ProjectID       string            `json:"projectId,omitempty"`
+	Shared          bool              `json:"shared,omitempty"`
 	Driver          string            `json:"driver"` // native, docker (seatbelt / bwrap are resolved native values)
 	ReadOnlyRootFS  bool              `json:"readOnlyRootFS"`
 	Privileged      bool              `json:"privileged,omitempty"`
 	NetworkDisabled bool              `json:"networkDisabled,omitempty"`
 	CPUMillicores   int64             `json:"cpuMillicores,omitempty"`
-	MemoryMiB      int64             `json:"memoryMiB,omitempty"`
-	StorageMiB     int64             `json:"storageMiB,omitempty"`
-	Environment    map[string]string `json:"environment,omitempty"`
+	MemoryMiB       int64             `json:"memoryMiB,omitempty"`
+	StorageMiB      int64             `json:"storageMiB,omitempty"`
+	Environment     map[string]string `json:"environment,omitempty"`
 	// Dockerfile is the image recipe of a docker sandbox.
 	Dockerfile *SandboxDockerfile `json:"dockerfile,omitempty"`
 	// DockerfileID names the recipe in runner specs (see RunnerSandbox);

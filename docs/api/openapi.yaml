@@ -2757,6 +2757,112 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /api/skills/import/preview:
+    post:
+      tags: [Assets]
+      operationId: previewSkillPackageImport
+      summary: Preview complete skill packages from a ZIP or public GitHub repository
+      description: >-
+        Requires read access to projectId. Does not create assets or run code. JSON accepts public
+        HTTPS github.com repository, tree, or blob/SKILL.md URLs; multipart accepts one ZIP file.
+        Lists candidate directories containing SKILL.md, metadata and full file manifests. Treat all
+        returned metadata as untrusted package data. A common archive wrapper is removed once.
+        path is relative to the resulting repository/archive root; use . to select the root.
+        GitHub previews resolve a branch/tag to source.commit. Use source.url, source.commit as ref,
+        and the selected candidate.path for import so later branch changes cannot alter the selection.
+        Only public repositories are supported; no credentials, arbitrary download URLs, or redirects.
+      requestBody:
+        $ref: "#/components/requestBodies/SkillPackageInspect"
+      responses:
+        "200":
+          description: Available skill candidates and resolved source (no content written)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SkillPackagePreview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: No project read access or public GitHub access denied
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          description: ZIP or request exceeds size limit
+        "415":
+          description: Use application/json or multipart/form-data
+        "429":
+          description: GitHub rate limited; retry later without supplying credentials
+        "502":
+          description: GitHub unavailable or invalid upstream response
+        "504":
+          description: GitHub request timed out
+  /api/skills/import:
+    post:
+      tags: [Assets]
+      operationId: importSkillPackage
+      summary: Atomically create an editable skill with every file in the selected package
+      description: >-
+        Requires write access to projectId. Same sources as preview; preview first and pass the
+        immutable GitHub commit as ref. Omitted path auto-selects only a sole candidate; ambiguity
+        returns 422 with candidates. A duplicate id returns 409 and never overwrites another asset.
+        id defaults to the package suggestion; name and description default to SKILL.md metadata.
+        Explicit empty description clears it. Saves SKILL.md, scripts, references, binaries and
+        executable permission bits in one create-only transaction; failure leaves no partial skill.
+        Imported provenance is read-only metadata, not a SkillHub edit lock. Does not execute scripts,
+        install dependencies, grant access, share the asset, or bind it to a role. Selected packages are
+        limited to 500 files, 10 MiB per file and 64 MiB total. Compressed ZIPs are limited to 64 MiB and
+        20,000 entries; multipart requests to 65 MiB; JSON to 1 MiB. Traversal, collisions, symlinks and
+        non-regular files are rejected. AI imports follow the ordinary approval policy.
+      requestBody:
+        $ref: "#/components/requestBodies/SkillPackageImport"
+      responses:
+        "201":
+          description: Complete editable skill snapshot and source
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [skill, source]
+                properties:
+                  skill:
+                    $ref: "#/components/schemas/SkillAsset"
+                  source:
+                    $ref: "#/components/schemas/SkillPackageSource"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: No project write access or public GitHub access denied
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          description: ZIP or request exceeds size limit
+        "415":
+          description: Use application/json or multipart/form-data
+        "422":
+          description: More than one skill candidate; choose a path and retry
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, candidates]
+                properties:
+                  error: {type: string}
+                  candidates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SkillPackageCandidate"
+        "429":
+          description: GitHub rate limited; retry later without supplying credentials
+        "502":
+          description: GitHub unavailable or invalid upstream response
+        "504":
+          description: GitHub request timed out
   /api/skillhub/skills:
     get:
       tags: [Assets]
@@ -4939,6 +5045,59 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/SkillAsset"
+    SkillPackageInspect:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SkillPackageInspectInput"
+        multipart/form-data:
+          schema:
+            type: object
+            required: [projectId, file]
+            additionalProperties: false
+            properties:
+              projectId: {type: string, minLength: 1}
+              file:
+                type: string
+                format: binary
+                description: One .zip file of at most 64 MiB
+              path:
+                type: string
+                description: Candidate directory from a previous preview; . selects the root
+    SkillPackageImport:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SkillPackageGitHubInput"
+        multipart/form-data:
+          schema:
+            type: object
+            required: [projectId, file]
+            additionalProperties: false
+            properties:
+              projectId: {type: string, minLength: 1}
+              file:
+                type: string
+                format: binary
+                description: One .zip file of at most 64 MiB
+              path:
+                type: string
+                description: Candidate directory from preview; . selects the root
+              id:
+                type: string
+                maxLength: 64
+                pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+                description: Import only; defaults to suggestedId and never overwrites another asset
+              name:
+                type: string
+                maxLength: 100
+                description: Import only; defaults to the package name
+              description:
+                type: string
+                maxLength: 4000
+                description: Import only; omitted preserves the package description
     MCPServerAsset:
       required: true
       content:
@@ -5208,6 +5367,114 @@ components:
         description: {type: string}
         content: {type: string, description: SKILL.md body}
         files: {type: object, additionalProperties: {type: string}, description: Extra text files keyed by relative path}
+        fileRefs:
+          type: array
+          readOnly: true
+          description: Full binary file manifest; fetch each file through the skill file endpoint
+          items:
+            type: object
+            properties:
+              path: {type: string}
+              size: {type: integer}
+              sha256: {type: string}
+              mode: {type: integer, description: Unix permission bits}
+        importedFrom:
+          readOnly: true
+          allOf:
+            - $ref: "#/components/schemas/SkillPackageSource"
+            - type: object
+              properties:
+                importedAt: {type: string, format: date-time}
+    SkillPackageInspectInput:
+      type: object
+      required: [projectId, url]
+      additionalProperties: false
+      properties:
+        projectId:
+          type: string
+          minLength: 1
+          description: Current project; preview requires read access
+        url:
+          type: string
+          minLength: 1
+          description: Public https://github.com/owner/repo URL, optionally /tree/ref/path or /blob/ref/path/SKILL.md
+        ref:
+          type: string
+          description: Branch, tag or commit; for a URL ref containing /, supply that full ref explicitly to disambiguate it
+        path:
+          type: string
+          description: Repository-relative skill directory from preview (not a file); . selects the root and omission lists every candidate
+    SkillPackageGitHubInput:
+      type: object
+      required: [projectId, url]
+      additionalProperties: false
+      properties:
+        projectId: {type: string, minLength: 1, description: Current project; import requires write access}
+        url:
+          type: string
+          minLength: 1
+          description: Public https://github.com/owner/repo URL, optionally /tree/ref/path or /blob/ref/path/SKILL.md. Use preview source.url when pinning a commit.
+        ref:
+          type: string
+          description: Branch, tag or commit; prefer preview source.commit for import. For a URL ref containing /, explicitly supply that full ref to disambiguate it.
+        path:
+          type: string
+          description: Repository-relative skill directory from preview (not a file); . selects root. Omission auto-selects only a sole candidate on import.
+        id:
+          type: string
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+          description: Import only; optional asset ID that never overwrites an existing skill
+        name:
+          type: string
+          maxLength: 100
+          description: Import only; omitted or blank uses the package metadata
+        description:
+          type: string
+          maxLength: 4000
+          description: Import only; omitted preserves the package metadata and an explicit empty string clears it
+    SkillPackageSource:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [zip, github]}
+        url: {type: string, description: Canonical public GitHub repository URL}
+        ref: {type: string, description: Requested branch/tag/commit}
+        commit: {type: string, pattern: '^[0-9a-f]{40}$', description: Resolved immutable GitHub commit}
+        path:
+          type: string
+          description: Selected directory; . is the root and the field is absent when a preview selected nothing
+        filename: {type: string, description: Uploaded ZIP filename}
+    SkillPackageCandidate:
+      type: object
+      required: [path, name, description, suggestedId, fileCount, totalBytes, files]
+      properties:
+        path: {type: string}
+        name: {type: string}
+        description: {type: string}
+        suggestedId: {type: string}
+        fileCount: {type: integer}
+        totalBytes: {type: integer, format: int64}
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, size]
+            properties:
+              path: {type: string}
+              size: {type: integer, format: int64}
+              mode: {type: integer, description: Unix permission bits including executable bits}
+    SkillPackagePreview:
+      type: object
+      required: [projectId, source, candidates]
+      properties:
+        projectId: {type: string}
+        source:
+          $ref: "#/components/schemas/SkillPackageSource"
+        candidates:
+          type: array
+          items:
+            $ref: "#/components/schemas/SkillPackageCandidate"
     MCPServerAsset:
       type: object
       required: [id, name, transport]

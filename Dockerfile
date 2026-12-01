@@ -54,6 +54,14 @@ RUN case "${TARGETARCH:-amd64}" in \
  && rm -f /tmp/python.tar.gz \
  && rm -rf /app/python/share/terminfo \
  && /app/python/bin/python3 -c 'import json,urllib.request,ctypes'
+# Keep browser downloads after the cached platform CLI and Python layers.
+# The same image can run as a sidecar with an explicit entrypoint override.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium fonts-noto-cjk fonts-liberation ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=cache,target=/root/.npm npm install -g @playwright/mcp@0.0.83
+COPY --chmod=0755 internal/runtime/browser_assets/entrypoint.sh /opt/agentflow/entrypoint.sh
+COPY internal/runtime/browser_assets/cdp-relay.mjs /opt/agentflow/cdp-relay.mjs
 COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
 WORKDIR /app
@@ -70,5 +78,6 @@ RUN --mount=type=bind,source=.,target=/ctx,ro \
     sh /ctx/scripts/image-commit.sh /ctx /app/loopforge-commit
 # The Compose upgrade checks the target image for support for migration 041.
 LABEL io.loopforge.sandbox-catalog="inline"
+LABEL io.loopforge.browser="bundled-v1"
 EXPOSE 8080
 ENTRYPOINT ["/app/bin/agentflow"]
