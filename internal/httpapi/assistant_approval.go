@@ -146,7 +146,7 @@ func assistantGlobalSaveTool(tool string) bool {
 func injectAssistantDraftProjectID(tool string, body json.RawMessage, projectID string) json.RawMessage {
 	tool = strings.TrimSpace(tool)
 	projectID = strings.TrimSpace(projectID)
-	if tool == "assistant_tasks_save" || (!strings.HasSuffix(tool, "_save") && tool != "workflows_clone" && tool != "skills_import") || len(body) == 0 {
+	if tool == "assistant_tasks_save" || (!strings.HasSuffix(tool, "_save") && tool != "workflows_clone") || len(body) == 0 {
 		return body
 	}
 	var obj map[string]any
@@ -165,7 +165,7 @@ func injectAssistantDraftProjectID(tool string, body json.RawMessage, projectID 
 			changed = true
 		}
 	}
-	if raw, exists := obj["name"]; tool != "skills_import" && (!exists || func() bool { s, _ := raw.(string); return strings.TrimSpace(s) == "" }()) {
+	if raw, exists := obj["name"]; !exists || func() bool { s, _ := raw.(string); return strings.TrimSpace(s) == "" }() {
 		if id, _ := obj["id"].(string); strings.TrimSpace(id) != "" {
 			obj["name"] = id
 			changed = true

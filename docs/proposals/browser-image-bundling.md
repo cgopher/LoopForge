@@ -2,7 +2,7 @@
 
 记录日期：2026-12-01。
 
-**状态：推荐方案已确认，尚未完整实现。** 当前仅准备了镜像打包配置、Compose 环境变量透传和镜像检查脚本；运行时自动复用逻辑与回归测试尚未完成，也未构建、加载或验证新镜像。镜像构建已暂停，等待新功能开发完成并明确确认恢复。本文记录设计与后续操作，不代表已部署能力。
+**状态：运行时改造与回归测试已完成；镜像正在本机构建与验证，尚未部署。** 已实现能力标签门控的镜像选择、入口覆盖和不可变镜像 ID 启动；回归测试覆盖选择顺序、隔离候选复用、pull/build 失败、镜像信息异常与 sidecar 复用规则。构建与真实浏览器验证的结论见下方验收清单，部署切换仍需单独确认。本文记录设计与后续操作，不代表已切换线上能力。
 
 ## 1. 问题与目标
 
@@ -53,9 +53,9 @@
 
 代价是平台镜像体积和首次构建时间增加；收益是下载失败发生在可重试的交付阶段，而不是用户打开浏览器时。缓存优化不能替代真实镜像验收。
 
-## 4. 待实现的运行时选择与兼容规则
+## 4. 运行时选择与兼容规则
 
-以下是**目标行为，不是当前运行时行为**。镜像选择集中在 runtime module 内，engine、HTTP handler 和 Runner 调用方不重复实现这套逻辑。
+以下规则已在 `internal/runtime/browser.go` 实现。镜像选择集中在 runtime module 内，engine、HTTP handler 和 Runner 调用方不重复实现这套逻辑。
 
 ### 4.1 选择顺序
 
@@ -98,13 +98,17 @@
 
 ### 当前状态
 
-- [x] [平台 Dockerfile](<../../Dockerfile>)已添加依赖、浏览器资源、权限与能力标签，保留默认平台入口。
-- [x] [基础 Compose](<../../compose.yaml>)已透传可选浏览器镜像覆盖值。
-- [x] [镜像检查脚本](<../../scripts/test-runtime-image.sh>)已扩展静态能力和工具版本检查；尚未对新构建的真实镜像执行。
-- [ ] 实现本地候选检测、单次准备结果、标签门控入口和不可变镜像身份。
-- [ ] 补充严格的 fake-Docker 回归测试，执行相关 Go 测试并检查最终 diff。
-- [ ] 在确认恢复后构建并加载本地镜像，运行镜像检查及真实浏览器 smoke test。
-- [ ] 经单独确认后才切换部署；构建任务本身不重启、重建或替换现有服务。
+- [x] [平台 Dockerfile](<../../Dockerfile>)已添加依赖、浏览器资源、权限与能力标签，保留默认平台入口；Go 构建阶段新增可选 `GOPROXY` 参数，默认值不变。
+- [x] [基础 Compose](<../../compose.yaml>)已透传可选浏览器镜像覆盖值；[开发 Compose](<../../compose.dev.yaml>)可覆盖 `GOPROXY`。
+- [x] [镜像检查脚本](<../../scripts/test-runtime-image.sh>)已扩展静态能力和工具版本检查。
+- [x] 已实现本地候选检测、单次准备结果、标签门控入口和不可变镜像身份；选择逻辑集中在 `internal/runtime`，公开的 `EnsureBrowserImage` 签名不变。
+- [x] 已补充严格的 fake-Docker 回归测试，`internal/runtime` 中浏览器相关用例全部通过；变异检验确认断言有效。
+- [x] 已在本机构建并加载 `loopforge-platform:browser-bundled`，镜像检查脚本与端到端浏览器 smoke 均通过；真实 daemon 下确认按不可变 ID 复用、未触发 pull/build。
+- [x] [基础 Compose](<../../compose.yaml>)固定平台容器 `hostname`，避免重建容器后工作区绑定失效。
+- [x] 本地部署已切换到新镜像；本机执行机已更新 Runner 程序并配置 `AGENTFLOW_BROWSER_IMAGE`。操作方法见第 7 节。
+- [ ] 在云端与执行机的真实对话中各打开一次浏览器，确认 sidecar 在数秒内就绪。
+
+`internal/runtime` 全包测试仍有既有失败：`~/Library/Caches/LoopForge` 写入与 `sandbox-exec` 被本机文件沙箱拒绝，以及需要宿主 Chromium 的两个用例。后两者已在未改动的 HEAD 工作树上复现，属于既有环境限制，不是本次改动引入。
 
 ### 回归测试矩阵
 
@@ -119,7 +123,7 @@
 
 ### 真实镜像验收
 
-静态检查和 fake 测试不能替代以下验证：
+静态检查和 fake 测试不能替代以下验证。镜像编译检查用[镜像检查脚本](<../../scripts/test-runtime-image.sh>)，浏览器端到端检查用[浏览器 smoke 脚本](<../../scripts/smoke-browser-image.sh>)，两者都只创建并清理自己的临时容器。
 
 1. 镜像的 capability label、默认平台入口、Chromium/MCP 版本及资源权限正确；使用[镜像检查脚本](<../../scripts/test-runtime-image.sh>)在 `--network none` 下验证预装工具，无临时安装。
 2. 仅创建专用临时工作区容器与浏览器 sidecar，复现共享网络命名空间、工作区挂载和安全参数，不借用现有业务容器；不发布 CDP/MCP 端口。
@@ -128,23 +132,138 @@
 5. 通过实际 runtime 的 ensure 路径确认使用目标 image ID、正确入口，且 bundled 路径没有 pull/build/apt/npm 安装；版本命令和手动 sidecar 启动成功也不能代替此项。
 6. 记录测试架构、镜像 ID、启动结果和失败日志；未验证的平台不得声称已支持。结束时只清理本次创建的临时资源，不 prune，不操作既有容器。
 
-## 6. 恢复后的本地交付步骤（目前不执行）
+## 6. 构建与本地加载
 
-先确认新功能代码已就绪，再完成上述运行时改造与测试。Go 工具链须满足当前 [Go module](<../../go.mod>)的版本要求；若借助构建容器测试，应在同一 builder 中使用相同 cache mounts 运行测试，不能假定 `--target build --load` 会把 BuildKit 的 Go module/build cache 一并导入镜像。
-
-下面仅为 Docker Desktop 上的操作示例，**不是已执行记录**。恢复后先核实 daemon context、可用 builder 和待构建代码；若 `desktop-linux` builder 不存在，应显式选择有效 builder，不修改全局默认配置。
+Go 工具链须满足当前 [Go module](<../../go.mod>)的版本要求。在 Docker Desktop 上构建并只加载到本机，不推送远程仓库：
 
 ```bash
-# 新建独立 tag，保留既有 local/latest 标签；仅加载到本机，不 push。
+# 新建独立 tag，保留既有 local/latest 标签。
+# 构建机访问不到 proxy.golang.org 时传入可达的 GOPROXY；默认值不变。
 docker buildx build --builder desktop-linux --load \
+  --build-arg GOPROXY=https://goproxy.cn,direct \
   --tag loopforge-platform:browser-bundled .
 
-# 构建成功后再执行；此脚本会启动临时检查容器。
+# 镜像能力与工具版本检查（--network none，只启动临时容器）。
 bash scripts/test-runtime-image.sh loopforge-platform:browser-bundled
+
+# 端到端浏览器检查：临时工作区容器 + sidecar，验证 CDP、relay、MCP 导航与快照。
+bash scripts/smoke-browser-image.sh loopforge-platform:browser-bundled
 ```
 
-之后完成上一节的真实浏览器验收，交付本地 tag、不可变 image ID、验证范围和结果。`loopforge-platform:browser-bundled` 是建议的新 tag，目前尚未由本任务构建。
+- 若 `desktop-linux` builder 不存在，显式选择有效 builder，不修改全局默认配置。
+- buildx 需要写 `~/.docker/buildx`；在受限沙箱中可设置 `BUILDX_CONFIG` 指向可写目录。
+- BuildKit 缓存被回收后，CLI 层与 Chromium apt 层会重新下载，耗时取决于到 Debian 源的网速。
 
-**构建/加载与部署切换分开授权。** 不推送远程仓库，不自动执行 Compose up/recreate，不修改私有部署文件。部署若固定了旧 digest，加载新 tag 不会改变它；获准切换时，应检查实际部署引用，让平台及其 `AGENTFLOW_ISOLATED_IMAGE` 指向同一经过验证的新镜像，并核对是否存在显式浏览器覆盖值。保留旧镜像引用作为回滚依据。
+**构建/加载与部署切换分开进行。** 部署若在 `.env` 中按 digest 固定了 `LOOPFORGE_IMAGE`，加载同名新 tag 不会改变它；切换方式见第 7 节。保留旧镜像引用作为回滚依据；旧镜像失去 tag 且不再被容器使用时可能被 Docker 回收，届时回滚需要重新构建。
+
+## 7. 使用指南：在云端与执行机上打开 Agent 浏览器
+
+Agent 浏览器总是和工作区跑在**同一台机器**上：工作区在哪里，浏览器 sidecar 就在哪里的 Docker 中启动。云端（平台执行）开箱即用；执行机（Runner）需要额外配置浏览器镜像。
+
+### 7.1 共同前提
+
+- **先有工作区**。普通对话没有工作区时，浏览器没有可运行的机器。
+- **执行机器在对话首轮发送后锁定**。要换执行位置，新开对话，在发送前于输入框旁的「执行机器」中选好。
+- **模型需要可用额度**。模型报额度或认证错误时，连工作区都不会打开，浏览器自然无从启动；换用其他可用执行器。
+
+### 7.2 打开方式（两种执行位置相同）
+
+1. 新开对话，在「执行机器」中选择「云端」或某台执行机。
+2. 任选其一：
+   - **由 AI 打开**：发送“打开工作区，用浏览器访问 https://example.com 并截图”。AI 依次调用 `workbench_workspace_open`、`workbench_browser_navigate`（浏览器未启动时自动启动）和 `workbench_browser_screenshot`。
+   - **手动打开**：工作区建好后，在右侧栏「浏览器」页签点「启动浏览器」，再在地址栏输入网址。
+3. 正常情况下几秒内出现画面，对应 Docker 中多出一个名称以 `-browser` 结尾、带 `agentflow.browser.run` 标签的容器。
+
+### 7.3 云端（平台执行）
+
+| 项目 | 说明 |
+|---|---|
+| 选择 | 「执行机器」选「云端」 |
+| 运行位置 | 平台所在宿主机的 Docker（经挂载的 Docker socket） |
+| 浏览器镜像 | Compose 自动把平台镜像传给 `AGENTFLOW_ISOLATED_IMAGE`；该镜像带 `bundled-v1` 标签时直接复用，不下载、不构建 |
+| 运维前提 | 平台运行新构建的镜像；Compose 固定了 `hostname` |
+
+切换到新镜像（示例，按实际部署目录与 `.env` 调整）：
+
+```bash
+# 查到新镜像的不可变 ID
+docker image inspect --format '{{.Id}}' loopforge-platform:browser-bundled
+
+# 备份 .env 后，把 LOOPFORGE_IMAGE 改为 loopforge-platform@<上面的 ID>；
+# compose.yaml 会把同一值同时用作平台镜像与 AGENTFLOW_ISOLATED_IMAGE。
+docker compose --profile platform config | grep -E 'hostname:|image: loopforge|AGENTFLOW_ISOLATED_IMAGE'
+
+# 只重建 platform，不影响 MySQL
+docker compose --profile platform up -d --no-deps platform
+```
+
+首次固定 `hostname`（或修改其值）时，已有工作区绑定会失效一次：在对应对话中继续发送消息即可重新绑定到当前实例，之后重建容器不再失效。
+
+### 7.4 执行机（Runner）
+
+| 项目 | 说明 |
+|---|---|
+| 选择 | 「执行机器」选该执行机 |
+| 运行位置 | 执行机自己的 Docker |
+| 浏览器镜像 | Runner 拿不到平台的 `AGENTFLOW_ISOLATED_IMAGE`，需在 Runner 进程环境中显式设置 `AGENTFLOW_BROWSER_IMAGE` |
+| 运维前提 | Runner 程序包含本方案的选择逻辑；所选镜像已在该机 Docker 中 |
+
+配置步骤：
+
+1. **更新 Runner 程序**。平台镜像在 `/app/bin/agentflow-runner-<os>-<arch>` 带有对应版本，按执行机的系统与架构取出：
+
+   ```bash
+   docker cp <平台容器>:/app/bin/agentflow-runner-darwin-arm64 ./agentflow-runner
+   ```
+
+   先备份旧程序再替换。旧版 Runner 不识别能力标签，会把平台入口当作浏览器启动，或在现场构建旧浏览器镜像。
+
+2. **把镜像放到执行机的 Docker 中**。执行机与平台共用同一个 Docker daemon（例如同一台机器上的 Docker Desktop）时已经具备；其他机器需要传输镜像：
+
+   ```bash
+   docker save loopforge-platform:browser-bundled | gzip > loopforge-browser.tar.gz
+   # 拷贝到执行机后
+   docker load < loopforge-browser.tar.gz
+   ```
+
+   架构须与执行机一致；arm64 镜像不能在 amd64 机器上运行，需按目标架构单独构建。
+
+3. **在 Runner 的启动环境中设置**：
+
+   ```text
+   AGENTFLOW_BROWSER_IMAGE=loopforge-platform:browser-bundled
+   ```
+
+   macOS 上以 launchd 运行时写入 plist 的 `EnvironmentVariables`，systemd 写入 `Environment=`；`launchctl kickstart` 不会重新读取环境变量变更，需 `bootout` 后再 `bootstrap`（或 `systemctl daemon-reload && systemctl restart`）。
+
+4. **确认**：Runner 重新上线后，`ps eww -p <runner pid>` 能看到该变量；打开浏览器时不应出现 `docker build -t agentflow-browser-…` 进程。
+
+重启 Runner 会中断其上正在执行的任务，选择空闲时操作。
+
+### 7.5 对比
+
+| | 云端 | 执行机 |
+|---|---|---|
+| 浏览器运行位置 | 平台宿主机 Docker | 执行机 Docker |
+| 镜像来源 | `AGENTFLOW_ISOLATED_IMAGE`（Compose 自动传入） | `AGENTFLOW_BROWSER_IMAGE`（手动配置） |
+| 程序要求 | 新平台镜像 | 新版 Runner 程序 |
+| 镜像需在本地 | 是 | 是（同 daemon 已有，异机需 `docker load`） |
+| 未配置时的表现 | 回落为现场构建旧浏览器镜像 | 同左；网速慢时首次启动可能超过面板的 4 分钟等待 |
+
+### 7.6 卡在“正在启动 Agent 浏览器…”的排查
+
+面板在前 4 分钟只显示“正在启动”，不显示真实原因，需要从后台确认：
+
+1. **工作区实际在哪**：`runs` 表 `quota_bucket` 为 `platform` 表示云端，`runner:<id>` 表示执行机；会话的执行目标保存在 `assistant_sessions.payload` 的 `executionTarget`。
+2. **浏览器容器是否创建**：`docker ps -a --filter label=agentflow.browser.run`。
+3. **是否在现场构建**：`pgrep -fl "docker build -t agentflow-browser-"` 有输出，说明执行位置的程序是旧版，或未配置浏览器镜像。
+4. **工作区是否被当作远端**：报“工作区控制通道配置错误……AGENTFLOW_CONTROL_TOKEN”通常不是令牌问题，而是工作区仍绑定在旧主机名上。固定 Compose `hostname` 后，在对应对话中继续发送消息重新绑定。
+5. **模型是否可用**：平台日志出现额度或认证错误时，换用其他执行器。
+6. **执行机任务是否派发**：执行机并发上限为 1 且已有任务占用时，新工作区会一直 `waiting`；提高 Runner 的 `-concurrency` 或先释放占用的工作区。
+
+### 7.7 已知限制
+
+- Playwright MCP 默认拦截 `file:` 协议，AI 不能直接导航到 `file:///workspace/…`。需要打开工作区内的静态文件时，先在工作区启动 HTTP 服务（如 `python3 -m http.server 8000`），再访问 `http://localhost:8000/…`。用户在侧栏点击 `file:///workspace/…` 链接由平台原生打开，不受此限制。
+- 同名 tag 指向新镜像后，已运行的浏览器 sidecar 会在下一次 ensure 时按新 image ID 重建，原浏览器会话状态不保留。
 
 返回：[部署说明](<../deployment.md#browser-sidecars>)。

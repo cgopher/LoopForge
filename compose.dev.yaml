@@ -10,5 +10,7 @@ services:
         LOOPFORGE_BUILD_JOBS: ${LOOPFORGE_BUILD_JOBS:-}
         LOOPFORGE_COMMIT: ${LOOPFORGE_COMMIT:-}
         CODEBUDDY_PACKAGE: ${CODEBUDDY_PACKAGE-@tencent-ai/codebuddy-code@2.167.0}
+        # A builder without access to proxy.golang.org can set GOPROXY.
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
     environment:
       AGENTFLOW_ISOLATED_IMAGE: loopforge-platform:local

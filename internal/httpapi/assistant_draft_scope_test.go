@@ -25,7 +25,6 @@ var assistantDraftScope = map[string]string{
 	"agents_save":               "project",
 	"rules_save":                "project",
 	"skills_save":               "project",
-	"skills_import":             "project",
 	"mcp_servers_save":          "project",
 	"sandboxes_save":            "project",
 	"workflows_save":            "project",
@@ -37,7 +36,7 @@ var assistantDraftScope = map[string]string{
 func TestAssistantDraftScopeCoversEveryWriteTool(t *testing.T) {
 	seen := map[string]bool{}
 	for _, op := range application.PublicOperations() {
-		if op.ReadOnly || (!strings.HasSuffix(op.Name, "_save") && op.Name != "workflows_clone" && op.Name != "skills_import") {
+		if op.ReadOnly || (!strings.HasSuffix(op.Name, "_save") && op.Name != "workflows_clone") {
 			continue
 		}
 		seen[op.Name] = true

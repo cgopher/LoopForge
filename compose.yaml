@@ -41,6 +41,12 @@ services:
     # Published release stack: never builds. Bump the pinned tag (here and in
     # AGENTFLOW_ISOLATED_IMAGE) with each release; source builds use compose.dev.yaml.
     image: ${LOOPFORGE_IMAGE:-ghcr.io/tencent/loopforge:0.4.3}
+    # The engine records a workspace binding as "<hostname>:<workspaces root>".
+    # A Docker-generated hostname changes on every recreate, which would make
+    # every existing workspace look like another instance's binding after an
+    # upgrade. Pin it per Compose project; changing the value invalidates the
+    # bindings once, and continuing the conversation rebinds them.
+    hostname: ${COMPOSE_PROJECT_NAME:-loopforge}-platform
     ports:
       - "${LOOPFORGE_BIND:-0.0.0.0}:${AGENTFLOW_HTTP_PORT:-8090}:8080"
     extra_hosts:

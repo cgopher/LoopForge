@@ -44,15 +44,6 @@ export function reviewedOperation(draft, review = {}) {
 
 export function operationValidation(draft) {
   if (!draft?.tool) return "缺少操作名称，无法执行。";
-  if (draft.tool === "skills_import") {
-    if (
-      typeof draft.body?.projectId !== "string" ||
-      !draft.body.projectId.trim()
-    )
-      return "请先指定导入的目标项目。";
-    if (typeof draft.body?.url !== "string" || !draft.body.url.trim())
-      return "缺少公开 GitHub 仓库地址。";
-  }
   if (draft.tool === "issues_import_tapd") {
     if (
       typeof draft.body?.projectId !== "string" ||
@@ -147,14 +138,7 @@ export function operationSummary(
         ? ""
         : targetName,
     ],
-    // A GitHub import carries a repository link, not a TAPD story link.
-    ...(draft.tool === "skills_import"
-      ? [
-          ["GitHub 地址", body.url],
-          ["GitHub 版本", body.ref],
-          ["技能目录", body.path || (body.url ? "仓库根目录" : "")],
-        ]
-      : [["TAPD 链接", body.url]]),
+    ["TAPD 链接", body.url],
     [
       "代码仓库",
       repositoryIds(body)
@@ -176,8 +160,6 @@ export function operationSummary(
       runs_approve: "批准此节点，流程将继续执行后续节点。",
       runs_reject: "退回此节点，流程将按 LOOP 的退回路径继续。",
       issues_clarification_save: "保存澄清结果，并回写需求的外部来源。",
-      skills_import:
-        "从公开 GitHub 仓库导入完整技能包到当前项目：保留说明、脚本、参考资料和可执行位，保存后可编辑；不会执行包内脚本、安装依赖、绑定角色或共享。",
       projects_save: existingProject
         ? "修改这个项目的设置。"
         : "新建一个独立项目，不归属当前对话所在的项目。",

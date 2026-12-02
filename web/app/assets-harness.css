@@ -607,60 +607,6 @@
 #assetsView .skillhub-changelog small { display: block; margin-top: 4px; color: var(--hui-tertiary); font-size: 12px; white-space: normal; }
 #assetsView .skillhub-mact { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 
-/* ---------- ZIP / GitHub snapshot import ---------- */
-#assetsView .skill-import-modal { box-sizing: border-box; width: min(760px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--hui-border); border-radius: 14px; background: var(--hui-surface); color: var(--hui-text); box-shadow: var(--hui-popover-shadow); font: 13px/1.6 var(--hui-sans); }
-#assetsView .skill-import-modal::backdrop { background: var(--hui-scrim); }
-#assetsView .skill-import-form { display: flex; flex-direction: column; max-height: calc(100dvh - 34px); margin: 0; }
-#assetsView .skill-import-head { display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 24px 16px; border-bottom: 1px solid var(--hui-border-soft); }
-#assetsView .skill-import-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
-#assetsView .skill-import-head p { margin: 4px 0 0; color: var(--hui-secondary); overflow-wrap: anywhere; }
-#assetsView .skill-import-head strong { font-weight: 500; }
-#assetsView .skill-import-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; }
-#assetsView .skill-import-kind { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0 0 18px; padding: 0; border: 0; }
-#assetsView .skill-import-kind legend { padding: 0 0 8px; font-weight: 500; }
-#assetsView .skill-import-kind label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-#assetsView .skill-import-field { min-width: 0; margin-bottom: 16px; }
-#assetsView .skill-import-field > label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 500; }
-#assetsView .skill-import-field label small { margin-left: 4px; font-weight: 400; color: var(--hui-secondary); }
-#assetsView .skill-import-field textarea.asset-input { min-height: 78px; height: auto; padding: 8px 10px; resize: vertical; }
-#assetsView .skill-import-hint { margin: 6px 0 0; color: var(--hui-secondary); font-size: 12px; }
-#assetsView .skill-import-file-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-#assetsView .skill-import-file-pick > span { min-width: 0; overflow-wrap: anywhere; color: var(--hui-secondary); }
-#assetsView .skill-import-notice { margin: 16px 0 0; padding: 10px 12px; border: 1px solid var(--hui-border-soft); border-radius: 8px; background: var(--hui-canvas); color: var(--hui-secondary); font-size: 12px; }
-#assetsView .skill-import-error { margin: 8px 0; color: var(--hui-error); overflow-wrap: anywhere; }
-#assetsView .skill-import-status { margin: 12px 0 0; color: var(--hui-secondary); font-size: 12px; }
-#assetsView .skill-import-status:empty { display: none; }
-#assetsView .skill-import-preview { border-top: 1px solid var(--hui-border); padding-top: 16px; margin: 20px 0; }
-#assetsView .skill-import-preview h3 { margin: 0; font-size: 14px; font-weight: 600; }
-#assetsView .skill-import-source { display: flex; flex-direction: column; gap: 4px; color: var(--hui-secondary); overflow-wrap: anywhere; font-size: 12px; margin: 6px 0 14px; }
-#assetsView .skill-import-source code { font: 11px/1.6 var(--hui-mono); }
-#assetsView .skill-import-candidates { display: grid; gap: 8px; padding: 0; border: 0; margin: 0; min-width: 0; }
-#assetsView .skill-import-candidates legend { padding: 0 0 8px; font-size: 12px; }
-#assetsView .skill-import-candidate { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--hui-border); border-radius: 8px; cursor: pointer; }
-#assetsView .skill-import-candidate:has(input:checked) { border-color: var(--hui-accent); background: var(--hui-accent-soft); }
-#assetsView .skill-import-candidate > span { display: flex; flex-direction: column; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
-#assetsView .skill-import-candidate strong { font-size: 13px; font-weight: 500; }
-#assetsView .skill-import-candidate code { font: 12px/1.6 var(--hui-mono); }
-#assetsView .skill-import-candidate span span, #assetsView .skill-import-candidate small { font-size: 12px; color: var(--hui-secondary); }
-#assetsView .skill-import-package h4 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 16px 0 8px; font-size: 12px; font-weight: 500; }
-#assetsView .skill-import-package h4 span { color: var(--hui-secondary); font-weight: 400; }
-#assetsView .skill-import-files { margin: 0; padding: 8px 12px; list-style: none; max-height: 220px; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--hui-border); border-radius: 8px; background: var(--hui-canvas); }
-#assetsView .skill-import-files li { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
-#assetsView .skill-import-files code { min-width: 0; overflow-wrap: anywhere; font: 12px/1.6 var(--hui-mono); }
-#assetsView .skill-import-files li > span { flex: none; color: var(--hui-secondary); font-size: 12px; }
-#assetsView .skill-import-metadata { min-width: 0; border: 0; padding: 0; margin: 0; }
-#assetsView .skill-import-metadata legend { padding: 0 0 12px; font-size: 14px; font-weight: 600; }
-#assetsView .skill-import-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-#assetsView .skill-import-actions { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--hui-border); background: var(--hui-surface); }
-#assetsView .skill-import-actions > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-#assetsView .skill-import-modal :focus-visible { outline: 2px solid var(--hui-accent); outline-offset: 2px; }
-@media (max-width: 540px) {
-  #assetsView .skill-import-modal { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 10px; }
-  #assetsView .skill-import-form { max-height: calc(100dvh - 18px); }
-  #assetsView .skill-import-head, #assetsView .skill-import-body, #assetsView .skill-import-actions { padding: 14px 16px; }
-  #assetsView .skill-import-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
-}
-
 /* ---------- Responsive ---------- */
 @media (min-width: 1101px) and (min-height: 820px) {
   #assetsView .asset-aside { position: sticky; top: 96px; }

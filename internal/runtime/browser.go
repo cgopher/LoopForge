@@ -153,8 +153,36 @@ func dockerBrowserContainerName(base string) string { return base + "-browser" }
 
 var browserImageMu sync.Mutex
 
+// browserImageEnv names an explicit browser image. AGENTFLOW_ISOLATED_IMAGE is
+// the platform image; it is reused only when it advertises the bundled browser.
+const browserImageEnv = "AGENTFLOW_BROWSER_IMAGE"
+
+const isolatedImageEnv = "AGENTFLOW_ISOLATED_IMAGE"
+
+const (
+	// BrowserCapabilityLabel marks an image that carries Chromium, the
+	// Playwright MCP and the sidecar assets, so it can serve as a browser
+	// sidecar through BrowserBundledEntrypoint.
+	BrowserCapabilityLabel   = "io.loopforge.browser"
+	BrowserCapabilityBundled = "bundled-v1"
+	// BrowserBundledEntrypoint starts the browser sidecar instead of the
+	// platform service inside a bundled image.
+	BrowserBundledEntrypoint = "/opt/agentflow/entrypoint.sh"
+)
+
+// browserImageSpec is one resolved browser image: the name to report, the
+// immutable ID every container start pins, and the entrypoint override an
+// image needs to run as a sidecar. An empty entrypoint keeps the image's own.
+type browserImageSpec struct {
+	name       string
+	id         string
+	entrypoint string
+}
+
+func (s browserImageSpec) bundled() bool { return s.entrypoint != "" }
+
 func browserImageName() (string, error) {
-	if image := strings.TrimSpace(os.Getenv("AGENTFLOW_BROWSER_IMAGE")); image != "" {
+	if image := strings.TrimSpace(os.Getenv(browserImageEnv)); image != "" {
 		return image, nil
 	}
 	h := sha256.New()
@@ -176,36 +204,106 @@ func browserImageName() (string, error) {
 	return "agentflow-browser-" + hex.EncodeToString(h.Sum(nil))[:16], nil
 }
 
-// EnsureBrowserImage builds the sidecar image once per content hash. It is
+// EnsureBrowserImage prepares the sidecar image and returns its name. It is
 // exported for ensure-chromium style pre-warming.
 func EnsureBrowserImage(ctx context.Context) (string, error) {
-	image, err := browserImageName()
+	spec, err := ensureBrowserImageSpec(ctx, nil)
 	if err != nil {
 		return "", err
 	}
+	return spec.name, nil
+}
+
+// ensureBrowserImageSpec resolves the browser image once per call. An explicit
+// AGENTFLOW_BROWSER_IMAGE wins. Otherwise a local AGENTFLOW_ISOLATED_IMAGE is
+// reused when it advertises the bundled browser, and the legacy content-hashed
+// image is the fallback. Only the chosen image may be pulled or built, and a
+// failed pull or build never falls through to another candidate.
+func ensureBrowserImageSpec(ctx context.Context, sink EventSink) (browserImageSpec, error) {
 	browserImageMu.Lock()
 	defer browserImageMu.Unlock()
-	if dockerImageExists(ctx, image) {
-		return image, nil
-	}
-	if os.Getenv("AGENTFLOW_BROWSER_IMAGE") != "" {
-		if out, err := exec.CommandContext(ctx, "docker", "pull", image).CombinedOutput(); err != nil {
-			return "", fmt.Errorf("docker pull %s: %w: %s", image, err, tailOutput(out))
+	if explicit := strings.TrimSpace(os.Getenv(browserImageEnv)); explicit != "" {
+		if !dockerImageExists(ctx, explicit) {
+			announceBrowserImage(sink, "下载 Agent 浏览器镜像（Chromium + Playwright MCP）")
+			if out, err := exec.CommandContext(ctx, "docker", "pull", explicit).CombinedOutput(); err != nil {
+				return browserImageSpec{}, fmt.Errorf("docker pull %s: %w: %s", explicit, err, tailOutput(out))
+			}
 		}
-		return image, nil
+		return inspectBrowserImage(ctx, explicit)
 	}
+	// Probing the platform image must not pull it: a remote candidate is only
+	// used when this Docker daemon already holds it.
+	if isolated := strings.TrimSpace(os.Getenv(isolatedImageEnv)); isolated != "" && dockerImageExists(ctx, isolated) {
+		if spec, err := inspectBrowserImage(ctx, isolated); err == nil && spec.bundled() {
+			return spec, nil
+		}
+	}
+	image, err := browserImageName()
+	if err != nil {
+		return browserImageSpec{}, err
+	}
+	if !dockerImageExists(ctx, image) {
+		announceBrowserImage(sink, "首次准备 Agent 浏览器镜像（Chromium + Playwright MCP），可能需要几分钟")
+		if err := buildBrowserImage(ctx, image); err != nil {
+			return browserImageSpec{}, err
+		}
+	}
+	return inspectBrowserImage(ctx, image)
+}
+
+func announceBrowserImage(sink EventSink, message string) {
+	if sink == nil {
+		return
+	}
+	sink(domain.TelemetryEvent{Category: "sandbox", Name: "browser.prepare", Phase: "start", Message: message})
+}
+
+// inspectBrowserImage reads the immutable ID and the capability label in one
+// call. A missing or unreadable ID is an error; an image without the label is
+// an ordinary image that keeps its own entrypoint.
+func inspectBrowserImage(ctx context.Context, name string) (browserImageSpec, error) {
+	out, err := exec.CommandContext(ctx, "docker", "image", "inspect", name).Output()
+	if err != nil {
+		detail := ""
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			detail = tailOutput(exitErr.Stderr)
+		}
+		return browserImageSpec{}, fmt.Errorf("读取浏览器镜像信息失败 %s: %w: %s", name, err, detail)
+	}
+	var raw []struct {
+		ID     string `json:"Id"`
+		Config struct {
+			Labels map[string]string `json:"Labels"`
+		} `json:"Config"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return browserImageSpec{}, fmt.Errorf("解析浏览器镜像信息失败 %s: %w: %s", name, err, tailOutput(out))
+	}
+	if len(raw) == 0 || strings.TrimSpace(raw[0].ID) == "" {
+		return browserImageSpec{}, fmt.Errorf("浏览器镜像 %s 缺少有效的镜像 ID", name)
+	}
+	spec := browserImageSpec{name: name, id: strings.TrimSpace(raw[0].ID)}
+	if raw[0].Config.Labels[BrowserCapabilityLabel] == BrowserCapabilityBundled {
+		spec.entrypoint = BrowserBundledEntrypoint
+	}
+	return spec, nil
+}
+
+// buildBrowserImage builds the legacy sidecar from the embedded assets.
+func buildBrowserImage(ctx context.Context, image string) error {
 	dir, err := os.MkdirTemp("", "agentflow-browser-build-")
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer os.RemoveAll(dir)
 	for _, name := range []string{"Dockerfile", "entrypoint.sh", "cdp-relay.mjs"} {
 		raw, err := browserAssets.ReadFile("browser_assets/" + name)
 		if err != nil {
-			return "", err
+			return err
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
-			return "", err
+			return err
 		}
 	}
 	args := []string{"build", "-t", image}
@@ -213,9 +311,9 @@ func EnsureBrowserImage(ctx context.Context) (string, error) {
 		args = append(args, "--build-arg", "NPM_REGISTRY="+registry)
 	}
 	if out, err := exec.CommandContext(ctx, "docker", append(args, dir)...).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("docker build browser image: %w: %s", err, tailOutput(out))
+		return fmt.Errorf("docker build browser image: %w: %s", err, tailOutput(out))
 	}
-	return image, nil
+	return nil
 }
 
 func tailOutput(out []byte) string {
@@ -232,28 +330,28 @@ func (s *dockerSandbox) ensureBrowser(ctx context.Context, runID string, sink Ev
 	}
 	s.browserMu.Lock()
 	defer s.browserMu.Unlock()
-	image, err := browserImageName()
-	if err != nil {
-		return domain.MCPServerDefinition{}, err
-	}
-	if !dockerImageExists(ctx, image) && sink != nil {
-		sink(domain.TelemetryEvent{Category: "sandbox", Name: "browser.prepare", Phase: "start", Message: "首次准备 Agent 浏览器镜像（Chromium + Playwright MCP），可能需要几分钟"})
-	}
 	buildCtx, cancel := context.WithTimeout(ctx, 15*time.Minute)
-	image, err = EnsureBrowserImage(buildCtx)
+	spec, err := ensureBrowserImageSpec(buildCtx, sink)
 	cancel()
 	if err != nil {
 		return domain.MCPServerDefinition{}, err
 	}
 	name := dockerBrowserContainerName(s.name)
-	out, inspectErr := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.State.Running}}|{{.Config.Image}}|{{index .Config.Labels \""+browserRunLabel+"\"}}", name).Output()
-	if inspectErr != nil || strings.TrimSpace(string(out)) != "true|"+image+"|"+runID {
+	// Compare the container's image ID, not the tag it was started from: a tag
+	// that moved to another image must not keep an outdated sidecar.
+	running, inspectErr := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{.State.Running}}|{{.Image}}|{{index .Config.Labels \""+browserRunLabel+"\"}}", name).Output()
+	if inspectErr != nil || strings.TrimSpace(string(running)) != "true|"+spec.id+"|"+runID {
 		_ = exec.CommandContext(ctx, "docker", "rm", "-f", name).Run()
 		args := []string{"run", "-d", "--name", name, "--init",
 			"--label", browserRunLabel + "=" + runID, "--label", browserOwnerLabel + "=" + s.name,
 			"--network", "container:" + s.name, "--cap-drop=ALL", "--security-opt", "no-new-privileges",
 			"--shm-size", "512m", "-v", s.workspace + ":/workspace", "-w", "/workspace",
-			"-e", "AGENTFLOW_BROWSER_OUTPUT=/workspace/.agentflow/browser", "-e", "AGENTFLOW_BROWSER_SCALE=" + BrowserDeviceScale(), image}
+			"-e", "AGENTFLOW_BROWSER_OUTPUT=/workspace/.agentflow/browser", "-e", "AGENTFLOW_BROWSER_SCALE=" + BrowserDeviceScale(),
+			"--pull=never"}
+		if spec.entrypoint != "" {
+			args = append(args, "--entrypoint", spec.entrypoint)
+		}
+		args = append(args, spec.id)
 		if out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 			return domain.MCPServerDefinition{}, fmt.Errorf("启动浏览器容器失败: %w: %s", err, tailOutput(out))
 		}

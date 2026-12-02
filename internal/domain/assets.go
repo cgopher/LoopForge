@@ -40,23 +40,8 @@ type SkillDefinition struct {
 	// Source records where an installed skill came from. A non-nil source
 	// marks the files as a read-only snapshot that only the market update
 	// flow may replace.
-	Source *SkillSource `json:"source,omitempty"`
-	// ImportedFrom records the initial ZIP/GitHub snapshot, not a managed
-	// marketplace subscription. These files remain editable after import.
-	ImportedFrom *SkillImportSource `json:"importedFrom,omitempty"`
-	UpdatedAt    time.Time          `json:"updatedAt"`
-}
-
-// SkillImportSource is server-owned provenance. A later local edit does not
-// change the original source; Commit pins the downloaded GitHub revision.
-type SkillImportSource struct {
-	Kind       string    `json:"kind"`
-	URL        string    `json:"url,omitempty"`
-	Ref        string    `json:"ref,omitempty"`
-	Commit     string    `json:"commit,omitempty"`
-	Path       string    `json:"path"`
-	Filename   string    `json:"filename,omitempty"`
-	ImportedAt time.Time `json:"importedAt"`
+	Source    *SkillSource `json:"source,omitempty"`
+	UpdatedAt time.Time    `json:"updatedAt"`
 }
 
 // SkillSourceSkillHub is the provider of skills installed from skillhub.cn.

@@ -753,7 +753,7 @@
       <div id="assetListPane" class="asset-list-pane">
         <div class="page-heading asset-heading">
           <div><p id="assetPageEyebrow" class="eyebrow">运行环境</p><h1 id="assetPageTitle">沙箱管理</h1><p id="assetPageDescription">维护当前项目的运行沙箱。</p></div>
-          <div class="heading-actions"><button id="importSkill" type="button" class="button" aria-haspopup="dialog" aria-controls="skillImportModal" hidden><svg class="agent-icon harness-icon" data-icon="arrow-up" width="14" height="14" aria-hidden="true" focusable="false"></svg>导入技能包</button><button id="newAsset" type="button" class="button primary"><svg class="agent-icon harness-icon" data-icon="plus" width="14" height="14" aria-hidden="true" focusable="false"></svg><span id="newAssetLabel">新建配置</span></button></div>
+          <div class="heading-actions"><button id="newAsset" type="button" class="button primary"><svg class="agent-icon harness-icon" data-icon="plus" width="14" height="14" aria-hidden="true" focusable="false"></svg><span id="newAssetLabel">新建配置</span></button></div>
         </div>
         <div class="asset-type-tabs" role="tablist" aria-label="能力资产类型" data-asset-type-group="capability" hidden><button type="button" role="tab" data-asset-type-tab="mcp" aria-selected="false" tabindex="-1">MCP</button><button type="button" role="tab" data-asset-type-tab="rules" aria-selected="false" tabindex="-1">规则</button><button type="button" role="tab" data-asset-type-tab="skills" aria-selected="false" tabindex="-1">技能</button></div>
         <div id="assetScopeToolbar" class="asset-toolbar">
@@ -785,7 +785,6 @@
         <aside id="skillhubDrawer" class="skillhub-drawer" role="dialog" aria-modal="true" aria-labelledby="skillhubDrawerTitle" aria-hidden="true" inert></aside>
         <div id="skillhubModal" class="skillhub-modal" role="dialog" aria-modal="true" aria-labelledby="skillhubModalTitle" hidden></div>
       </div>
-      <dialog id="skillImportModal" class="skill-import-modal" aria-labelledby="skillImportTitle" aria-describedby="skillImportIntro"></dialog>
     </section>
 
     <section id="knowledgeView" class="view page-view">
@@ -1459,7 +1458,6 @@
   <script src="/app/mcp.js"></script>
   <script src="/app/assets.js"></script>
   <script src="/app/skillhub.js"></script>
-  <script src="/app/skill-import.js"></script>
   <script src="/app/runners.js"></script>
   <script src="/app/runs.js"></script>
   <script src="/app/run-activation.js"></script>

@@ -74,8 +74,6 @@
 
 技能详情的文件树限高并独立滚动。
 
-技能包导入（`#importSkill` → `#skillImportModal`，`web/app/skill-import.js`，样式在 `assets-harness.css` 的 `#assetsView .skill-import-*` 作用域内）只在「能力资产 → 技能 → 本项目」列表显示，且需要项目写权限：打开技能详情、切到共享范围、项目受限或当前角色是 Viewer 时入口隐藏。宿主是原生 `<dialog>`，由浏览器提供背景 inert、Tab 约束与顶层焦点，关闭后焦点回到入口，点击遮罩或 Escape 关闭。流程固定为「预览 → 确认」：预览列出候选技能目录、元数据和完整文件清单；确认时 GitHub 导入固定预览返回的 commit 与所选目录，ZIP 导入重发同一个文件，因此之后分支变化不会改变导入结果。导入期间不能关闭，失败保留来源与已填信息以便重试，迟到响应和已切换项目的响应一律丢弃。导入只保存可编辑快照，不执行包内脚本、不装依赖、不自动绑定角色或共享。
-
 ### Harness 图标
 
 `HarnessIcon.jsx` 与原生页面的 `harness-motion.js` 使用同一来源的 SVG 定义。上游版本为 `da2e476895331ef4afee30878af0fb3fb1c73131`，MIT 许可随源码保留。

@@ -150,7 +150,8 @@ exec sleep 30
 
 func TestDockerBrowserImageAndSidecarWithFakeCLI(t *testing.T) {
 	workspace := t.TempDir()
-	cvRInstallFakeDocker(t, workspace)
+	fake := installFakeDocker(t)
+	fake.addImage(t, "cvR-browser-image", "sha256:cvr-browser", false)
 	t.Setenv("AGENTFLOW_BROWSER_IMAGE", "cvR-browser-image")
 	image, err := EnsureBrowserImage(context.Background())
 	if err != nil || image != "cvR-browser-image" {
@@ -200,9 +201,8 @@ done
 }
 
 func TestEnsureEmbeddedBrowserImageBuild(t *testing.T) {
-	workspace := t.TempDir()
-	cvRInstallFakeDocker(t, workspace)
-	t.Setenv("AGENTFLOW_BROWSER_IMAGE", "")
+	fake := installFakeDocker(t)
+	fake.builtImage(t, "sha256:embedded", false)
 	t.Setenv("AGENTFLOW_BROWSER_NPM_REGISTRY", "https://registry.example")
 	image, err := EnsureBrowserImage(context.Background())
 	if err != nil || !strings.HasPrefix(image, "agentflow-browser-") {
