@@ -1,0 +1,35 @@
+# LoopForge on Alibaba Cloud ACK — 5/5：对外入口
+#
+# 前提：集群已装 ingress-nginx，且前面有公网 CLB/SLB 指向 Ingress。
+# 平台有 SSE/WebSocket 长连接（对话流、浏览器面板、终端），下面几个
+# 超时与缓冲注解必须保留，否则表现为"页面转圈、流式输出中断"。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: loopforge
+  namespace: loopforge
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+    # SOP 交付物单文件上限 20MiB，留出余量。
+    nginx.ingress.kubernetes.io/proxy-body-size: "64m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - loopforge.example.com
+      # 证书来源自定：cert-manager 签发的 Secret，或手建的 TLS Secret。
+      secretName: loopforge-tls
+  rules:
+    - host: loopforge.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: loopforge-platform
+                port:
+                  name: http

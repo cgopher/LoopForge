@@ -1,0 +1,12 @@
+# LoopForge on Alibaba Cloud ACK — 1/5：命名空间
+#
+# 平台 Pod 不需要特权、不挂 Docker socket，baseline 就够了。
+# 不要用 restricted：平台镜像以 root 运行，restricted 会直接拒绝创建 Pod。
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: loopforge
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/warn: baseline

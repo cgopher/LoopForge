@@ -89,6 +89,36 @@ Compose translates those into the platform process variables `AGENTFLOW_MYSQL_HO
 
 `./start.sh` and `scripts/install.sh` own the bundled-database lifecycle (schema extensions, seeds and the sandbox migration preflight), so an external deployment starts the platform with the Compose command above instead. Migration `042_run_artifacts_content_mediumtext.sql` still has to be applied to that server when upgrading an installation that predates it.
 
+### Running the image without Compose
+
+Orchestrators that cannot use `compose.yaml` can run the image directly. `platform.env.example` lists every environment variable the Compose platform service sets, plus an external MySQL connection, so the container behaves identically. Environment variables do not cover mounts, the Docker socket, the hostname, the network or the port mapping; pass them on the command line instead:
+
+```bash
+docker network create loopforge 2>/dev/null || true
+mkdir -p /srv/loopforge/data/{home,workspaces,conversations,cli}
+
+docker run -d \
+  --name platform \
+  --hostname loopforge-platform \
+  --restart unless-stopped \
+  --network loopforge \
+  --add-host host.docker.internal:host-gateway \
+  -p 0.0.0.0:8090:8080 \
+  --env-file platform.env \
+  -v loopforge-platform-data:/data \
+  -v /srv/loopforge/data:/srv/loopforge/data \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  --health-cmd "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=2).close()\"" \
+  --health-interval 3s --health-timeout 3s --health-retries 60 --health-start-period 10s \
+  ghcr.io/tencent/loopforge:0.4.3 \
+  -workspaces /srv/loopforge/data/workspaces
+```
+
+- `platform.env` is a filled-in copy of `platform.env.example`; the host bind path in it (`/srv/loopforge/data`) must match the `-v` argument, because sandbox containers resolve the same absolute path. `AGENTFLOW_DOCKER_NETWORK` must name the network in `--network`, and `AGENTFLOW_PLATFORM_MCP_URL` must resolve from a sandbox on that network (the container name `platform` does).
+- Keep `--hostname` stable across recreates: the engine records each workspace binding as `<hostname>:<workspaces root>`, and a changing hostname makes existing workspaces look like another instance's binding. Replicas that share one database must not reuse the same hostname.
+- Access to the Docker socket is equivalent to root on the host; see [Docker sandboxes](#docker-sandboxes) for the consequences and the alternative of a separate execution machine.
+- The database needs the same schema preparation as the Compose external-MySQL path above; running this command does not apply seeds or the observability generated columns.
+
 To upgrade, update the checkout first, apply any manual migrations required by the release, then refresh the containers. The Compose upgrade applies sandbox migration 041 before starting the platform when needed. See [Migrating existing sandboxes to inline assets](#migrating-existing-sandboxes-to-inline-assets).
 
 ```bash

@@ -1,0 +1,50 @@
+# LoopForge on Alibaba Cloud ACK — 2/5：非敏感配置
+#
+# 敏感值（数据库口令、各种密钥）在 Secret 里，见 10-secret.example.yaml。
+# 需要改的只有 <尖括号> 占位符。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loopforge-config
+  namespace: loopforge
+data:
+  # ---- 监听与对外地址 ----------------------------------------------------
+  AGENTFLOW_HTTP_PORT: "8080"
+  # 用户浏览器访问平台的地址；Ingress 换成正式域名后同步修改。
+  AGENTFLOW_PUBLIC_URL: "https://loopforge.example.com"
+  # HTTPS 终止在 Ingress 上，用户侧是 HTTPS，必须开。
+  AGENTFLOW_SECURE_COOKIES: "true"
+  AGENTFLOW_AUTH_REQUIRED: "true"
+  # 允许浏览器自助注册：第一个注册成功的账号自动成为平台管理员，之后任何人都能注册。
+  # 需要收紧时改成 "false"：自助注册关闭（首个账号仍可通过初始化页创建），
+  # 后续账号只能由管理员在平台里创建，或用镜像自带的 loopforge-account 命令创建。
+  AGENTFLOW_ALLOW_SIGNUP: "true"
+
+  # ---- 执行位置：平台只做控制面，沙箱全部交给 ECS Runner ------------------
+  # 平台 Pod 内没有 Docker，自己不执行任何节点。
+  AGENTFLOW_EXECUTE_RUNS: "false"
+  # 云端 runner 池：标签必须和 ECS 上 `-labels cloud` 完全一致。
+  AGENTFLOW_CLOUD_RUNNER_LABEL: "cloud"
+  # * = 所有项目的节点都走池；不在此列表的项目会试图在平台主机执行（这里跑不了）。
+  AGENTFLOW_CLOUD_RUNNER_PROJECTS: "*"
+  # false = 池内项目一律不在平台主机执行，等待或转移到池 Runner。
+  AGENTFLOW_LOCAL_EXECUTION: "false"
+
+  # ---- 沙箱可访问的平台地址 ---------------------------------------------
+  # 必须从"ECS 上的沙箱容器"里能访问到，所以不能用集群内 DNS
+  # (*.svc.cluster.local) 或 127.0.0.1，要用 ECS 与集群都能路由的内网 CLB 地址。
+  # 等价于 ECS Runner `-server` 使用的那个地址。
+  AGENTFLOW_PLATFORM_MCP_URL: "http://loopforge-internal.example.com"
+
+  # ---- 数据目录（/data 是 PVC） -----------------------------------------
+  AGENTFLOW_ASSISTANT_SESSION_DIR: "/data/assistant"
+  AGENTFLOW_CLARIFY_SESSION_DIR: "/data/clarify"
+  AGENTFLOW_RUNTIME_CLI_DIR: "/data/cli"
+  HOME: "/data/home"
+
+  # ---- 可选：聊天机器人留存策略 -----------------------------------------
+  AGENTFLOW_BOT_WORKERS_ENABLED: "true"
+  AGENTFLOW_BOT_BODY_RETENTION_DAYS: "90"
+  AGENTFLOW_BOT_RECORD_RETENTION_DAYS: "180"
+  # 资产进化保持关闭，确认需要后再由管理员在平台里开启。
+  AGENTFLOW_EVOLUTION_AUTO_ENABLED: "false"

@@ -1,0 +1,92 @@
+# LoopForge on Alibaba Cloud ACK — 4/5：平台
+#
+# 只有平台。沙箱不在这里跑：Pod 内没有 Docker，也没有挂 docker.sock。
+# 沙箱由 ECS 上的 Runner 执行，见 deploy/ack/runner/。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loopforge-platform
+  namespace: loopforge
+  labels:
+    app: loopforge-platform
+spec:
+  # 单副本起步：数据盘是 RWO 云盘，多副本要换 RWX NAS，见手册「扩容与高可用」。
+  replicas: 1
+  strategy:
+    # 单副本 + RWO 卷，Recreate 比 RollingUpdate 更省事（滚动会卡在多挂载）。
+    type: Recreate
+  selector:
+    matchLabels:
+      app: loopforge-platform
+  template:
+    metadata:
+      labels:
+        app: loopforge-platform
+    spec:
+      # 工作区绑定按 "<hostname>:<工作区根>" 记录，滚动更新必须保持稳定。
+      hostname: loopforge-platform
+      imagePullSecrets:
+        - name: acr-pull-secret
+      containers:
+        - name: platform
+          image: registry-vpc.cn-hangzhou.aliyuncs.com/<ACR命名空间>/loopforge:0.4.3
+          imagePullPolicy: IfNotPresent
+          # -role all：API + 后台任务（机器人、定时、同步）都在这个进程里。
+          # 真正的执行由 AGENTFLOW_EXECUTE_RUNS=false + Runner 池接管。
+          args:
+            - "-role"
+            - "all"
+            - "-workspaces"
+            - "/data/workspaces"
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: loopforge-config
+            - secretRef:
+                name: loopforge-secrets
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: loopforge-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loopforge-platform
+  namespace: loopforge
+  labels:
+    app: loopforge-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: loopforge-platform
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

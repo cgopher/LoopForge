@@ -1,0 +1,18 @@
+# LoopForge on Alibaba Cloud ACK — 3/5：平台数据盘
+#
+# 存放助手会话、澄清会话、运行工作区等；平台 Pod 重启不丢。
+# storageClassName 按集群实际情况改：kubectl get sc
+#   - alicloud-disk-essd / alicloud-disk-available（云盘，ReadWriteOnce）
+#   - alicloud-nas-*（NAS，ReadWriteMany，多副本时才需要）
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: loopforge-data
+  namespace: loopforge
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: alicloud-disk-essd
+  resources:
+    requests:
+      storage: 100Gi

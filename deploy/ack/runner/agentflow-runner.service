@@ -1,0 +1,24 @@
+[Unit]
+Description=LoopForge Runner (sandbox execution machine)
+Documentation=https://github.com/tencent/loopforge
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/loopforge/runner.env
+# 标签必须与平台的 AGENTFLOW_CLOUD_RUNNER_LABEL 一致，否则不会进入云端池。
+ExecStart=/usr/local/bin/agentflow-runner -labels cloud -workspace /data/loopforge/workspaces
+Restart=always
+RestartSec=5
+# Runner 要调宿主 Docker 起沙箱容器，因此以 root 运行。
+User=root
+# 并发沙箱会占用较多句柄。
+LimitNOFILE=1048576
+# 日志进 journald：journalctl -u agentflow-runner -f
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
