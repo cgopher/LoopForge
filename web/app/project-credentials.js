@@ -357,7 +357,7 @@ function editProjectCredential(host, projectID, item, onClose) {
     const type = kind();
     const addLabel = type === 'aksk' ? '添加 Session Token' : '添加变量';
     add.innerHTML = `${pcIcon('plus', 13)}<span>${escapeHTML(addLabel)}</span>`;
-    add.hidden = !(type === 'custom' && rows().length < 16 || type === 'aksk' && rows().length === 2);
+    add.hidden = !(type === 'custom' || type === 'aksk' && rows().length === 2);
     if (type === 'custom') {
       fields.querySelectorAll('[data-remove-variable]').forEach(button => { button.disabled = rows().length <= 1; });
     }

@@ -96,8 +96,8 @@ func (v ProjectCredentialInput) Validate() error {
 			return fmt.Errorf("AK/SK 需要填写访问密钥和密钥值，可添加 Session Token")
 		}
 	case ProjectCredentialCustom:
-		if count < 1 || count > 16 {
-			return fmt.Errorf("自定义凭据需要 1 到 16 个变量")
+		if count < 1 {
+			return fmt.Errorf("自定义凭据至少需要 1 个变量")
 		}
 	default:
 		return fmt.Errorf("请选择有效的凭据类型")
