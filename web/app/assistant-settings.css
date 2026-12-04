@@ -109,3 +109,26 @@
   #assistantView .asst-model-grid,
   #assistantView .asst-api-grid { grid-template-columns: 1fr; }
 }
+
+/* 云端 lark-cli 授权：独立状态，不属于偏好表单。 */
+#assistantView .cloud-lark-status-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+#assistantView .cloud-lark-status-row > div:first-child { display: grid; gap: 4px; min-width: 0; }
+#assistantView .cloud-lark-status-row b { color: var(--hui-text); font-size: 13px; font-weight: 550; }
+#assistantView .cloud-lark-status-row small { color: var(--hui-secondary); font-size: 12px; line-height: 1.6; }
+#assistantView .cloud-lark-actions { display: flex; flex: none; gap: 8px; }
+#assistantView .cloud-lark-error { margin: 10px 0 0; color: var(--hui-error); font-size: 12px; }
+.cloud-lark-qr { display: block; box-sizing: border-box; width: 256px; max-width: 100%; height: auto; margin: 16px auto; border: 1px solid var(--hui-border); border-radius: 8px; background: #fff; }
+.cloud-lark-user-code { text-align: center; color: var(--hui-secondary); }
+.cloud-lark-user-code code { color: var(--hui-text); font: 600 15px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .08em; }
+.cloud-lark-dialog-status { color: var(--hui-secondary); font-size: 12px; line-height: 1.6; }
+
+#assistantView .cloud-lark-existing { margin-top: 12px; border-top: 1px solid var(--hui-border); padding-top: 12px; }
+#assistantView .cloud-lark-existing summary { cursor: pointer; color: var(--hui-secondary); font-size: 12.5px; }
+#assistantView .cloud-lark-existing p { margin: 8px 0; color: var(--hui-tertiary); font-size: 12px; line-height: 1.6; }
+#assistantView .cloud-lark-existing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 10px 0 12px; }
+#assistantView .cloud-lark-existing-grid label { display: grid; gap: 5px; color: var(--hui-secondary); font-size: 12px; }
+#assistantView .cloud-lark-existing-grid input { box-sizing: border-box; height: 32px; padding: 0 10px; border: 1px solid var(--hui-border); border-radius: 8px; background: var(--hui-surface); color: var(--hui-text); font: 400 12.5px/1.4 var(--hui-sans); }
+
+@media (max-width: 640px) {
+  #assistantView .cloud-lark-status-row { align-items: flex-start; flex-direction: column; }
+}

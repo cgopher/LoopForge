@@ -10,6 +10,18 @@
 
 原生 HOME 和工作目录路径在模式间保持稳定。配置、技能、可执行资产与二进制附件由平台准备；原生会话日志保留在执行机器，错误或取消后继续原会话。远程 Runner 通过已认证的控制连接同步资产、运行 CLI 和转发会话工具请求，不在持久任务行中保存进程输入或密钥。
 
+lark-cli 的应用配置和用户授权按「执行机器 + 当前发言用户」跨新对话复用：机器 owner 可以首次导入执行机器上的现有登录，其他用户只使用自己扫码建立的独立副本。平台只复制应用配置、加密 token 与文件式 master key，不同步缓存、日志或事件状态；每轮结束清理会话内的临时凭据，刷新后的状态写回同用户持久副本。旧副本不能覆盖其他会话已更新的状态，native 沙箱看不到共享认证根目录。平台上的首次扫码只需完成一次，之后新对话直接复用；token 是否仍有效及所需 scope 仍以飞书服务端为准。macOS 上沿用 lark-cli 的文件式 master key；已有授权仅存在系统钥匙串时，需要先在交互式终端执行一次 `lark-cli config keychain-downgrade`，不能在沙箱内补做该转换。
+
+云端首次配置入口在「设置 → AI 助手 → 云端飞书」。点击「连接飞书」后，平台本地执行进程或云端 ownerless Runner 持有完整授权任务，不依附某轮生成或当前浏览器弹层；需要应用注册和用户授权时依次展示两个独立授权页面/二维码，第二次完成后才显示已连接。用户使用系统外部浏览器或手机扫码，不需要内置浏览器、localhost 回调或复制 token。页面获取的仅是非敏感阶段、授权 URL、user code 和二维码；device code、appSecret、access/refresh token 与原始 CLI 输出不会进入响应或数据库。关闭弹层或离开页面后仍保留活动任务，可在重新进入时恢复。云端远程目标需 Runner 0.13.3 及以上；平台重启、更换执行机器或飞书撤权后需重新连接，已持久化的用户授权不会在不同执行机器之间同步。
+
+lark-cli 的加密凭据目录按平台不同：macOS 是 `~/Library/Application Support/lark-cli/` 且主密钥文件叫 `master.key.file`，Linux 是 `~/.local/share/lark-cli/` 且叫 `master.key`。平台在读取时兼容两种布局并把主密钥统一成规范名，写入时按当前平台生成对应文件名，所以把 macOS 机器上的凭据放进 Linux 执行端也能用。
+
+如果租户已有开通文档权限的应用，可直接在面板「已有飞书应用？」里填 App ID 与 App Secret：平台用非交互的 `config init --app-id … --app-secret-stdin` 把该应用写入当前用户的持久副本，不再新建应用（新建的应用通常没有租户已开通的文档 scope，第二步会失败）。Secret 只经内存传给执行端、保存在执行机器的加密配置里，不写入平台数据库。授权失败时面板会显示 lark-cli 的错误分类（如 `missing_scope`、`invalid_client`），并可用「重置云端飞书配置」清掉云端保存的应用与授权后重试。
+
+LOOP 节点与普通对话共用同一份按用户保存的 lark-cli 授权：节点启动前平台把该用户的持久副本暂存到节点工作区的 `.agentflow/lark-auth/<用户ID>/`，通过 `LARKSUITE_CLI_CONFIG_DIR`、`LARKSUITE_CLI_DATA_DIR` 指给 lark-cli，节点结束后写回刷新后的 token 并清理暂存副本（`.agentflow` 不进 checkpoint）。云端模式（平台自己跑 Docker 沙箱）与执行机器模式都已接线，执行机器需 0.13.4 及以上；暂存目录按沙箱视角映射为 `/workspace/.agentflow/...`。用户仍需要有该文档所在租户与知识库的阅读权限。
+
+应用级 scope 与用户授权是两层：应用在开发者后台开通 scope 只是允许应用使用，`--as user` 仍需该用户把自己的身份授给应用一次。平台不会修改应用 scope，用户授权只请求读文档所需的最小只读集合（`docx:document:readonly`、`docs:document.media:download`、`drive:drive.metadata:readonly`、`drive:file:download`、`wiki:node:read`、`wiki:node:retrieve`、`wiki:space:retrieve`），不申请评论、写入、移动或删除。可用 `AGENTFLOW_LARK_CLI_SCOPES`（逗号或空格分隔）按租户调整，非法项被忽略。已有可用用户 token 时「连接飞书」只校验不重新授权；若希望完全不扫码，可把已授权机器的 `.lark-cli/config.json`、`lark-cli` 目录下的 `.enc` 与 `master.key.file` 放入执行端该用户的持久副本目录（`<会话根>/.lark-auth/<平台用户ID>/`）。
+
 会话支持 PNG、JPEG、WebP 和 GIF 图片输入。CodeBuddy、Codex、Claude Code、OpenCode、Pi 和 ZCode 在当前用户消息中接收原生图片。ZCode 通过 `--attach` 传图，已验证 CLI 0.17.1。Kimi Code 用 `ReadMediaFile`，DeepSeek Harness 用 `read_image` 读取会话目录中的附件。Claude Code 使用 Runner 登录时，如果内嵌图片的消息超过桥接输入帧上限，会通过 `Read` 读取附件路径。识别需要所选模型支持视觉输入，或由 CLI 提供识图能力。续聊只内嵌当轮新增的图片，历史附件仍保留在会话目录中。远程 OpenCode、Pi、Kimi Code 和 DeepSeek Harness 的自定义模型配置由 Runner 生成，使用这些 CLI 传图时需要更新 Runner。
 
 ZCode 恢复时通过官方会话协议应用当前选择的模型，再启动原生 prompt 命令；保留同一 session 和历史，不直接改写 CLI 数据库。协议不兼容或模型不可用时中止，保留日志供重试。
@@ -22,7 +34,7 @@ ZCode 恢复时通过官方会话协议应用当前选择的模型，再启动�
 
 批准状态记在本轮 generation 的 payload 里（`nativeApprovals`），任一 API 实例都能读写，不新增表。卡片通过 `GET /api/assistant/sessions/{id}/native-approvals` 每秒轮询，决定走 `POST …/native-approvals/{approvalId}`。平台配置写入沿用草稿审批：请求批准下提交草稿由用户确认，帮我批准经独立审查，完全权限直接执行。外部 MCP 写入指对话选中的、经平台网关代理的第三方 MCP 服务器（如 TAPD、自定义 MCP）的写工具，在 `agent_tool_mcp.go` 的网关分发处按读写分类处理：完全权限直接执行；帮我批准经独立审查，未通过即拒绝；请求批准下在同一轮显示「批准外部写入」卡片，包含 MCP 服务、工具和脱敏后的实际参数。本轮发言人批准时，网关执行该次调用并把结果返回给 CLI。拒绝、停止、切换模式或调用超时后，待批准的写入失效。系统最多等 9 分钟，CLI 可提前结束等待：CLI 断开请求，或按 MCP 规范发送 `notifications/cancelled`（例如它自己的工具调用超时），网关都会取消该次调用，卡片随之失效，之后再批准也不会写入；CLI 重试会生成新的卡片。Kimi 的 MCP 工具超时默认 60 秒，平台写入的 `mcp.json` 为每个服务配置 `toolTimeoutMs: 600000`（OpenCode、DeepSeek 同为 600 秒）。卡片参数按字段名（归一化后匹配 `*token`、`*secret`、`*password`、`*apikey`、`*credential(s)`、`authorization`、`cookie` 等后缀，`max_tokens` 这类计数不算）和常见密钥格式（Bearer、GitHub/GitLab/Slack/OpenAI/AWS 密钥、JWT、PEM 私钥）脱敏；`headers`、`credentials` 等对象只隐藏其中的密钥字段，其余内容照常显示，标题会注明「N 个字段已隐藏」及字段路径。远程执行机器需要支持取消单次 MCP 请求的 Runner。推送主分支、强推和合并 PR 另由提示词约束为只在用户明确要求时做。开启工作区与切回平台模式本身不触发审批。各 CLI 的 hook 同时检查本轮是否仍有效及平台模式限制；取消、CLI 退出或模式交接后拒绝旧阶段调用。平台网关连续 120 秒不可用时 hook 拒绝本次操作（等待批准期间网关可达，不计入），不等待 CLI 自身的 hook 超时（部分 CLI 超时即放行）；Kimi 使用其原生 hook 配置，hook 的非 2 退出码统一转为拒绝。配置与 hook 文件在 Docker、bwrap 中只读挂载，在 macOS seatbelt 中同样保持只读保护。
 
-Runner 需要 0.10.1 或以上版本，该版本支持取消后台导出并释放工作区锁。Docker 镜像优先使用已安装的 CLI；支持官方安装器的 CLI 缺失时自动安装。ZCode 没有独立 npm 包，须在执行机器及工作区镜像内预装官方 CLI 并加入 PATH，缺失时明确报错。原生工具调用围栏与进程生命周期管理依赖 Python3。每个 Docker 会话阶段使用独立的 Linux 子进程收养进程，结束或取消时回收其全部后代，包含另建进程组的原生命令；不影响容器里的其他命令。平台会在启动前检查依赖，固定安装步骤以容器 root 用户在 `/` 中运行，实际 CLI 保留工作区的容器用户；无法准备时中止，不降级绕过调用围栏。建议在受控工作区镜像中预安装 CLI 和依赖。
+Runner 需要 0.10.1 或以上版本，该版本支持取消后台导出并释放工作区锁。Docker 镜像优先使用已安装的 CLI；支持官方安装器的 CLI 缺失时自动安装。ZCode 没有独立 npm 包，须在执行机器及工作区镜像内预装官方 CLI 并加入 PATH，缺失时明确报错。原生工具调用围栏与进程生命周期管理依赖 Python3。DeepSeek Harness 在平台模式（未打开工作区）以只读权限运行，其命令工具在 Linux 上需要 `bubblewrap` 才能启动：平台镜像已内置并校验；在 Linux 上直接运行 Runner 进程或自定义镜像时也要安装，否则会话里任何命令都会报「no sandbox backend is usable」。每个 Docker 会话阶段使用独立的 Linux 子进程收养进程，结束或取消时回收其全部后代，包含另建进程组的原生命令；不影响容器里的其他命令。平台会在启动前检查依赖，固定安装步骤以容器 root 用户在 `/` 中运行，实际 CLI 保留工作区的容器用户；无法准备时中止，不降级绕过调用围栏。建议在受控工作区镜像中预安装 CLI 和依赖。
 
 个人执行机器可为 Codex、Claude Code 和 Antigravity 选择「账号登录」，对话按所绑定机器的认证设置启动 CLI。在运行 Runner 的系统账户下登录后，Codex 读取 `CODEX_HOME` 下的 `auth.json`，Claude Code 读取 `CLAUDE_CONFIG_DIR` 下的 `.credentials.json` 或 Runner 环境中的 `CLAUDE_CODE_OAUTH_TOKEN`。Codex、Claude Code 仅存于系统钥匙串的登录需要改用 CLI 支持的文件式登录或 API Key；Antigravity 的凭据库支持见下文。
 

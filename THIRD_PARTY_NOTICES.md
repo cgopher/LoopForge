@@ -52,4 +52,6 @@ The Docker build downloads pinned Codex, CodeBuddy and DeepSeek Harness (`@deeps
 
 The platform image also includes the official WeCom CLI `@wecom/cli@1.3.4` and its matching platform binary package, distributed under the MIT License, Copyright (c) 2026 WeCom. Their original license and readme files are retained in the image's npm package directories. Source: <https://github.com/WecomTeam/wecom-cli>.
 
+The platform image and newly built generic workspace images also include the official Lark CLI `@larksuite/cli@1.0.85`, distributed under the MIT License, Copyright (c) 2026 Lark Technologies Pte. Ltd. Its original license, readme and bundled dependency notices are retained in its npm package directory. Source: <https://github.com/larksuite/cli>.
+
 The platform source was contributed by the repository owner from the recorded upstream master and is distributed under the root MIT license.

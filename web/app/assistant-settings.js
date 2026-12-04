@@ -436,6 +436,10 @@ function renderAssistantSettings(draftOverride){
  if(!assistantPrefsUI.saved){host.innerHTML='<section class="asst-panel asst-empty"><p>正在读取设置…</p></section>';return}
  const viewModel=draftOverride||assistantPrefsUI.saved;
  host.innerHTML=assistantPrefsFormHTML(viewModel);
+ if(typeof mountCloudLarkPanel==='function'){
+  const cloudLark=document.createElement('div');cloudLark.id='assistantCloudLark';host.appendChild(cloudLark);
+  void mountCloudLarkPanel(cloudLark);
+ }
  const form=assistantPrefsForm(),save=form.querySelector('#assistantPrefsSave'),count=form.querySelector('#assistantPrefsCount');
  const catalogData=assistantReviewCatalogData();
  const modeSel=form.querySelector('#assistantPrefsReviewMode');

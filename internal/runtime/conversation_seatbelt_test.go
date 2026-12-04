@@ -131,6 +131,10 @@ if (printf 'tamper\n' > /etc/agentflow-seatbelt-probe) 2>/dev/null; then
   echo "ERR:host_writable"
   exit 7
 fi
+if [ -n "${LARK_OTHER_USER_TOKEN:-}" ] && cat "$LARK_OTHER_USER_TOKEN" >/dev/null 2>&1; then
+  echo "ERR:lark_shared_auth_readable"
+  exit 8
+fi
 echo '{"type":"result","result":"seatbelt-ok"}'
 `
 	if err := os.WriteFile(cliScript, []byte(script), 0o700); err != nil {
@@ -156,9 +160,19 @@ echo '{"type":"result","result":"seatbelt-ok"}'
 
 	pool := &ConversationProcessPool{}
 	spec := &domain.RunnerSandboxSpec{Profile: domain.SandboxProfile{ID: "native", Driver: domain.SandboxDriverNative}}
+	otherToken := filepath.Join(filepath.Dir(root), ".lark-auth", "43", "storage", "other-user.enc")
+	if err := os.MkdirAll(filepath.Dir(otherToken), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(otherToken, []byte("other-user-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	start, err := pool.Handle(ctx, root, workspace, spec, ConversationProcessRequest{
 		Operation: "start",
-		Command:   &ConversationCommand{Provider: "codebuddy", Argv: []string{"codebuddy"}},
+		Command: &ConversationCommand{
+			Provider: "codebuddy", Argv: []string{"codebuddy"}, LarkLogin: &ConversationLarkLogin{UserID: 42},
+			Environment: map[string]string{"LARK_OTHER_USER_TOKEN": otherToken},
+		},
 	}, nil, factory)
 	if err != nil {
 		t.Fatalf("start seatbelt conversation failed: %v", err)

@@ -36,6 +36,7 @@ const (
 	RunnerWorkspaceOperationLoginModels       = "login_models"
 	RunnerWorkspaceOperationSSHHostKeyProbe   = "ssh_host_key_probe"
 	RunnerWorkspaceOperationConversationCLI   = "conversation_process"
+	RunnerWorkspaceOperationLarkCLIAuth       = "lark_cli_auth"
 )
 
 // RunnerSSHKnownHostsWireLimit is the encoded allowance for the optional
@@ -59,6 +60,28 @@ type GitSSHKnownHosts struct {
 	TooLarge   bool   `json:"tooLarge,omitempty"`
 }
 
+// LarkCLIAuthRequest identifies the current platform user, never the machine
+// owner's operating-system account. No credentials or device codes cross the
+// control connection for this flow.
+type LarkCLIAuthRequest struct {
+	Action string `json:"action"`
+	FlowID string `json:"flowId,omitempty"`
+	UserID int64  `json:"userId"`
+	// AppID/AppSecret let a tenant authorize an application it already owns
+	// instead of registering a new one. They are transient, never persisted by
+	// the platform, and sent only over the authenticated runner connection.
+	AppID     string `json:"appId,omitempty"`
+	AppSecret string `json:"appSecret,omitempty"`
+	Brand     string `json:"brand,omitempty"`
+}
+
+func LarkCLIAuthSessionName(flowID string) string {
+	if flowID == "" {
+		return "cloud-lark-auth:status"
+	}
+	return "cloud-lark-auth:" + flowID
+}
+
 // RunnerWorkspaceRequest is a bounded workspace request sent over the
 // runner's outbound control socket. Responses are transient and are never
 // persisted in runner_tasks or the run record.
@@ -68,9 +91,10 @@ type RunnerWorkspaceRequest struct {
 	SSHHostKeyAddress string                    `json:"sshHostKeyAddress,omitempty"`
 	// SSHHostKeyOwnerID accompanies probes across platform handover. The
 	// control hub checks it against the socket and clears it before sending.
-	SSHHostKeyOwnerID int64           `json:"sshHostKeyOwnerId,omitempty"`
-	Conversation      json.RawMessage `json:"conversation,omitempty"`
-	RunKind           string          `json:"runKind,omitempty"`
+	SSHHostKeyOwnerID int64               `json:"sshHostKeyOwnerId,omitempty"`
+	Conversation      json.RawMessage     `json:"conversation,omitempty"`
+	LarkCLIAuth       *LarkCLIAuthRequest `json:"larkCliAuth,omitempty"`
+	RunKind           string              `json:"runKind,omitempty"`
 	// ConcurrentEdit marks a person editing from the IDE: the runner writes and
 	// opens terminals beside running tasks instead of waiting for their fence.
 	ConcurrentEdit     bool                         `json:"concurrentEdit,omitempty"`

@@ -214,6 +214,10 @@ function afNextDialog(){
   const rerunFields=$('#rerunFromNodeFields');
   if(rerunFields)rerunFields.hidden=true;
   const okBtn=$('#confirmOkBtn'),cancelBtn=$('#confirmCancelBtn');
+  // Every dialog starts with both shared buttons visible; a setup may hide one
+  // for its own single-button or close-only layout, and the next dialog must
+  // not inherit that.
+  okBtn.hidden=false;
   cancelBtn.hidden=false;
   // afConfirm/afPrompt({messageData,titleData}) mark the shared title, message and prompt
   // label nodes for one dialog; clear them first so afAlert and other setups that write them directly
@@ -275,7 +279,9 @@ function bindConfirmModal(modal){
     }
     if(e.key!=='Enter')return;
     const tag=e.target?.tagName;
-    if(tag==='BUTTON'||tag==='SELECT')return;
+    if(tag==='BUTTON'||tag==='SELECT'||tag==='A')return;
+    // 对话框正文里的外链要保持 Enter 的默认行为，不能当成「确定」。
+    if(typeof e.target?.closest==='function'&&e.target.closest('a'))return;
     if(tag==='TEXTAREA'&&!(e.ctrlKey||e.metaKey))return;
     e.preventDefault();
     confirmPromiseResolve(true);

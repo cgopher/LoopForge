@@ -104,6 +104,10 @@ type InvocationOptions struct {
 	BrowserMCP *domain.MCPServerDefinition `json:"-"`
 	// DisableBrowser skips automatic browser provisioning for this invocation.
 	DisableBrowser bool
+	// LarkLoginUserID stages that platform user's lark-cli authorization into
+	// the sandbox, so a LOOP node reads Feishu documents with the same login
+	// ordinary conversations use. The node's private HOME has no such state.
+	LarkLoginUserID int64
 }
 
 // CommandSpec is the closed process-launch contract between providers/engine
@@ -112,8 +116,8 @@ type InvocationOptions struct {
 type CommandSpec struct {
 	// WorkingDir and OwnProcessGroup are used by durable conversation processes.
 	// The cwd is mounted at the same absolute path in host and Docker modes.
-	WorkingDir         string
-	OwnProcessGroup    bool
+	WorkingDir      string
+	OwnProcessGroup bool
 	// NetworkIsolated runs this single command in an ephemeral `--network none`
 	// Docker container mounted to the run workspace (no outbound network).
 	// Non-Docker and privileged sandboxes fail closed.
@@ -151,6 +155,8 @@ type CommandSpec struct {
 	// privateBinds are host directories bwrap binds into this one process
 	// only (for example a terminal's own SSH agent).
 	privateBinds []string
+	// protectedPaths are host-only state roots hidden from native sandboxes.
+	protectedPaths []string
 	// gitSSHRelay keeps the signing endpoint on the executing host.
 	gitSSHRelay *dockerGitSSHRelay
 	// Only the selected managed installation is exposed beneath bwrap's /tmp.

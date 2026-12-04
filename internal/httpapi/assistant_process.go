@@ -88,6 +88,21 @@ func conversationNotStarted(err error, workspaceSetup bool) error {
 	return fmt.Errorf("%w: %w", runtime.ErrConversationNotStarted, err)
 }
 
+// The machine owner's existing lark-cli login may seed their own persistent
+// store. Other users on a shared runner always get an independent store.
+func (h *assistantHandlers) conversationLarkLogin(s *AgentToolSession) *runtime.ConversationLarkLogin {
+	if s == nil || s.UserID <= 0 {
+		return nil
+	}
+	login := &runtime.ConversationLarkLogin{UserID: s.UserID}
+	if s.ExecutionRunnerID != "" {
+		if runner, ok := h.repo.Runner(s.ExecutionRunnerID); ok {
+			login.ImportHost = runner.OwnerUserID > 0 && runner.OwnerUserID == s.UserID
+		}
+	}
+	return login
+}
+
 // Protocol translation stays on the API process; the bound machine owns the
 // CLI, its descendants and its durable native HOME in both execution modes.
 func (h *assistantHandlers) conversationExecutor(s *AgentToolSession, root string) func(context.Context, string, runtime.CommandSpec, runtime.RunCredentials, runtime.EventSink) (string, error) {
@@ -334,6 +349,7 @@ func (h *assistantHandlers) conversationExecutor(s *AgentToolSession, root strin
 		wire := runtime.ConversationCommandFor(command, credentials)
 		wire.ProjectCredentialEnv = projectCredentialEnv
 		wire.RunnerLogin = s.runnerLogin
+		wire.LarkLogin = h.conversationLarkLogin(s)
 		if s.ExecutionRunnerID != "" {
 			wire.Argv[0] = assistantEngineBinary(command.Provider)
 		}

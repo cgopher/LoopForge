@@ -161,6 +161,7 @@ var conversationManagedFiles = []string{
 	"home/.kimi-code/mcp.json", "home/.pi/agent/mcp.json", "home/.pi/agent/models.json",
 	"home/.dsh/agentflow-mcp.json", "home/.dsh/agentflow-model.json",
 	"home/.zcode/v2", "home/.codex/auth.json", "home/.claude/.credentials.json",
+	"home/.lark-cli", "home/.config/lark-cli", "home/Library/Application Support/lark-cli",
 }
 
 var conversationSkillTrees = []string{

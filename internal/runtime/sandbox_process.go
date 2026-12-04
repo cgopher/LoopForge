@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -221,11 +222,9 @@ func (s *processSandbox) command(ctx context.Context, command CommandSpec, base 
 		if err != nil {
 			return nil, err
 		}
-		if command.runnerLogin != nil {
-			for _, path := range command.runnerLogin.protected {
-				for _, variant := range seatbeltPathVariants(path) {
-					profile += fmt.Sprintf("\n(deny file-read* file-write* (subpath %s))\n", strconv.Quote(variant))
-				}
+		for _, path := range protectedCommandPaths(command) {
+			for _, variant := range seatbeltPathVariants(path) {
+				profile += fmt.Sprintf("\n(deny file-read* file-write* (subpath %s))\n", strconv.Quote(variant))
 			}
 		}
 		args := append([]string{"-p", profile}, command.Argv...)
@@ -236,11 +235,10 @@ func (s *processSandbox) command(ctx context.Context, command CommandSpec, base 
 			return nil, err
 		}
 		args = bwrapPrivateBinds(args, command.privateBinds, command.managedCLIInstall)
-		if command.runnerLogin != nil {
-			// Hide host sources and the private journal after all other binds.
-			// The managed CLI uses only its own private HOME and host callback.
+		if protected := protectedCommandPaths(command); len(protected) > 0 {
+			// Hide host sources and private journals after all other binds.
 			masks := append([]string(nil), args[:len(args)-1]...)
-			for _, path := range command.runnerLogin.protected {
+			for _, path := range protected {
 				if info, err := os.Stat(path); err == nil {
 					if info.IsDir() {
 						masks = append(masks, "--tmpfs", path, "--remount-ro", path)
@@ -291,6 +289,14 @@ func (s *processSandbox) command(ctx context.Context, command CommandSpec, base 
 		cmd.Env = upsertEnv(cmd.Env, "DOCKER_HOST", host)
 	}
 	return cmd, nil
+}
+
+func protectedCommandPaths(command CommandSpec) []string {
+	paths := slices.Clone(command.protectedPaths)
+	if command.runnerLogin != nil {
+		paths = append(paths, command.runnerLogin.protected...)
+	}
+	return paths
 }
 
 func lookupEnvSlice(env []string, key string) string {

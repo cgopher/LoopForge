@@ -115,6 +115,30 @@ assert.doesNotMatch(block, /window\.(confirm|prompt|alert)\b/, 'no native dialog
   $('#confirmOkBtn').click();
   await pending;
 
+  // A close-only dialog (the cloud lark-cli authorization view) hides the stacked
+  // OK button; the next ordinary dialog must still show both buttons.
+  pending = window.__dialogs.afOpenDialog(() => {
+    $('#confirmTitle').textContent = '连接云端飞书';
+    $('#confirmOkBtn').hidden = true;
+    $('#confirmCancelBtn').textContent = '关闭';
+    $('#confirmMessage').textContent = '';
+    const link = dom.html('<a id="cloudLarkExt" href="https://open.feishu.cn/page/cli?user_code=X1">打开飞书授权页</a>');
+    $('#confirmMessage').appendChild(link);
+    return { focus: $('#confirmCancelBtn') };
+  });
+  assert.ok(open(), 'the close-only dialog opened');
+  assert.ok($('#confirmOkBtn').hidden, 'the close-only dialog has no OK button');
+  assert.strictEqual($('#confirmCancelBtn').textContent, '关闭');
+  key($('#cloudLarkExt'), 'Enter');
+  assert.ok(open(), 'Enter on a dialog link keeps the dialog open instead of confirming');
+  $('#confirmCancelBtn').click();
+  assert.strictEqual(await pending, false);
+  pending = afConfirm({ message: '授权之后' });
+  assert.ok(!$('#confirmOkBtn').hidden, 'the OK button comes back after a close-only dialog');
+  assert.strictEqual($('#confirmCancelBtn').textContent, '取消');
+  $('#confirmOkBtn').click();
+  assert.strictEqual(await pending, true);
+
   // The generic handlers in app.js bind(): Escape drops .open from the topmost
   // modal, and a backdrop pointerdown drops .open from that modal.
   const underlying = dom.html('<div id="syncModal" class="modal open"><button id="syncBtn">同步</button></div>');

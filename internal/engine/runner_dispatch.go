@@ -237,6 +237,14 @@ func (e *Engine) dispatchRunnerTask(ctx context.Context, runnerID string, run do
 		DisableBrowser:                options.DisableBrowser || run.ExecutionContext.IsEvolutionReplay(),
 		RepositoryPreparationFallback: firstRepositoryAgent(run.WorkflowSnapshot, node),
 	}
+	// The node runs with its own private HOME, so the responsible user's
+	// lark-cli authorization must be staged for it explicitly; otherwise
+	// lark-cli reports not_configured inside LOOP while the same user's
+	// conversations can read documents.
+	if userID := run.ExecutionContext.ResponsibleUserID; userID > 0 && runner.SupportsLoopLarkLogin() {
+		invocation.LarkLoginUserID = userID
+		invocation.LarkLoginImportHost = runner.OwnerUserID > 0 && runner.OwnerUserID == userID
+	}
 	if strings.TrimSpace(options.GateResultPath) != "" {
 		invocation.Artifacts = append(invocation.Artifacts, gateResultContract(options.GateResultPath))
 	}

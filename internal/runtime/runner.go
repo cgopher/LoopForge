@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -114,6 +115,29 @@ func (r *ExecutorRunner) Run(ctx context.Context, sb Sandbox, invocationID strin
 		command.HookOutput = compiled.HookOutput
 	}
 	command = WithCommandEnvironment(command, hookExecutionEnvironment(options.Repositories))
+	if options.LarkLoginUserID > 0 {
+		// The node's private HOME carries no lark-cli state; stage this user's
+		// authorization so document reads inside a LOOP behave like the same
+		// user's conversations do.
+		// A Docker sandbox mounts the workspace at /workspace instead of the
+		// host path, so the env must name the sandbox's view of the directory.
+		larkWorkdir := sb.Workspace()
+		if driver == "docker" {
+			larkWorkdir = "/workspace"
+		}
+		larkEnv, larkCleanup, larkErr := PrepareRunnerLarkLogin(sb.Workspace(), larkWorkdir, DefaultConversationStoreRoot(), options.LarkLoginUserID, false)
+		if larkErr != nil {
+			return "", larkErr
+		}
+		if larkCleanup != nil {
+			defer func() {
+				if err := larkCleanup(); err != nil {
+					log.Printf("invocation %s: clean lark-cli login: %v", invocationID, err)
+				}
+			}()
+		}
+		command = WithCommandEnvironment(command, larkEnv)
+	}
 	command.OwnProcessGroup = true
 	adapter := provider.Protocol(ex, sink)
 	command, closeInput, err := adapter.openSOPInput(command)

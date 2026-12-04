@@ -269,6 +269,21 @@ func (r Runner) SupportsEvolutionReplayDisableBrowser() bool {
 	return versionAtLeast(r.RunnerVersion, RunnerVersionEvolutionReplay)
 }
 
+// RunnerVersionLarkCLIAuth adds service-owned cloud lark-cli setup flows.
+const RunnerVersionLarkCLIAuth = "0.13.3"
+
+func (r Runner) SupportsLarkCLIAuth() bool {
+	return versionAtLeast(r.RunnerVersion, RunnerVersionLarkCLIAuth)
+}
+
+// RunnerVersionLoopLarkLogin stages the responsible user's lark-cli
+// authorization into a LOOP node's environment.
+const RunnerVersionLoopLarkLogin = "0.13.4"
+
+func (r Runner) SupportsLoopLarkLogin() bool {
+	return versionAtLeast(r.RunnerVersion, RunnerVersionLoopLarkLogin)
+}
+
 // RunnerVersionConversationSOPWorkspace discovers nested conversation checkouts
 // and prepares them inside the LOOP sandbox while preserving local work.
 const RunnerVersionConversationSOPWorkspace = "0.12.3"
@@ -749,6 +764,12 @@ type RunnerInvocation struct {
 	// authenticated claim or on the outbound workspace control connection.
 	GitSSHUserID int64             `json:"gitSshUserId,omitempty"`
 	GitSSHKeys   map[string]string `json:"gitSshKeys,omitempty"` // clone URL to private key
+	// LarkLoginUserID stages that platform user's lark-cli authorization into
+	// the node environment, so LOOP nodes read Feishu documents with the same
+	// per-user login ordinary conversations use. LarkLoginImportHost seeds the
+	// store from the machine owner's own login (owner-run nodes only).
+	LarkLoginUserID     int64 `json:"larkLoginUserId,omitempty"`
+	LarkLoginImportHost bool  `json:"larkLoginImportHost,omitempty"`
 	// Only the responsible user id is queued; HTTPS secrets are hydrated on
 	// authenticated claim/control dispatch and never persisted in the task.
 	GitHTTPUserID      int64                                 `json:"gitHttpUserId,omitempty"`

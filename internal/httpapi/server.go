@@ -82,20 +82,21 @@ type Server struct {
 	credentials     *projectCredentialsHandlers
 	insights        *insightsHandlers
 	businessDomains *businessDomainsHandlers
-	catalog         *catalogHandlers  // catalog.go
-	mcp             *mcpHandlers      // mcp.go
-	market          *marketHandlers   // mcp_market.go
-	skillhub        *skillhubHandlers // skillhub_market.go
-	issues          *issuesHandlers   // issues.go（依赖 tasks/stream）
-	tasks           *tasksHandlers    // tasks.go
-	runs            *runsHandlers     // runs.go
-	previews        *previewsHandlers // run_preview.go
-	browser         *browserHandlers  // browser.go
-	stream          *streamHandlers   // stream.go
-	runners         *runnersHandlers  // runners.go
-	schedule        *scheduleHandlers // schedule.go（align.go 并入）
-	tokens          *tokenHandlers    // auth_tokens.go
-	syncAPI         *syncHandlers     // tracker.go
+	catalog         *catalogHandlers     // catalog.go
+	mcp             *mcpHandlers         // mcp.go
+	market          *marketHandlers      // mcp_market.go
+	skillhub        *skillhubHandlers    // skillhub_market.go
+	issues          *issuesHandlers      // issues.go（依赖 tasks/stream）
+	tasks           *tasksHandlers       // tasks.go
+	runs            *runsHandlers        // runs.go
+	previews        *previewsHandlers    // run_preview.go
+	browser         *browserHandlers     // browser.go
+	stream          *streamHandlers      // stream.go
+	runners         *runnersHandlers     // runners.go
+	larkCLI         *larkCLIAuthHandlers // lark_cli_auth.go
+	schedule        *scheduleHandlers    // schedule.go（align.go 并入）
+	tokens          *tokenHandlers       // auth_tokens.go
+	syncAPI         *syncHandlers        // tracker.go
 	notifications   *notificationHandlers
 	botInteractions *botInteractionHandlers
 	botIdentities   *botIdentityHandlers
@@ -187,6 +188,7 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 		browser:         &browserHandlers{deps: d, runnerControls: runnerControls},
 		stream:          stream,
 		runners:         &runnersHandlers{deps: d, runnerWaiters: newRunnerWaiterRegistry(), runnerControls: runnerControls, runnerBindCodes: map[string]runnerBindCode{}},
+		larkCLI:         &larkCLIAuthHandlers{deps: d, runnerControls: runnerControls, flows: map[string]larkCLIAuthBinding{}, latest: map[int64]string{}},
 		schedule:        &scheduleHandlers{deps: d},
 		tokens:          &tokenHandlers{deps: d},
 		syncAPI:         &syncHandlers{deps: d},
@@ -334,6 +336,12 @@ func newWithNotifications(s *repo.Store, e *engine.Engine, syncSvc *tracker.Serv
 
 	api.botIdentities = &botIdentityHandlers{deps: d, publicURL: api.notifications.service.PublicAddress}
 	asst := &assistantHandlers{deps: d, runnerControls: runnerControls, sourceRoot: assistantSourceRoot(), notifications: api.notifications, identities: api.botIdentities, attachmentSweepWake: make(chan struct{}, 1), clarify: stream}
+	api.larkCLI.assistant = asst
+	g.GET("/api/assistant/cloud-lark", api.larkCLI.status)
+	g.POST("/api/assistant/cloud-lark/flows", api.larkCLI.connect)
+	g.POST("/api/assistant/cloud-lark/test", api.larkCLI.test)
+	g.POST("/api/assistant/cloud-lark/cancel", api.larkCLI.cancel)
+	g.POST("/api/assistant/cloud-lark/reset", api.larkCLI.reset)
 	e.SelectSOPSandbox = asst.selectSOPSandbox
 	e.GenerateSOPWorkBranch = asst.generateSOPWorkBranch
 	if schedulerEnabled() {

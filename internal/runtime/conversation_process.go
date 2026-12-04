@@ -63,7 +63,8 @@ type ConversationFile struct {
 }
 
 type ConversationCommand struct {
-	RunnerLogin        bool `json:",omitempty"`
+	RunnerLogin        bool                   `json:",omitempty"`
+	LarkLogin          *ConversationLarkLogin `json:",omitempty"`
 	Argv               []string
 	Provider           string
 	Bindings           []CredentialBinding
@@ -747,6 +748,22 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 				settings, _ := json.Marshal(map[string]any{"permissions": agyChatPermissions})
 				command.Argv = insertBeforeFlag(command.Argv, "-p", "--settings", string(settings))
 			}
+		}
+	}
+	if req.Command.LarkLogin != nil {
+		// Only the per-conversation copies are visible to native sandboxes;
+		// sibling users' persistent stores never enter their mount/read boundary.
+		command.protectedPaths = append(command.protectedPaths, filepath.Join(filepath.Dir(root), ".lark-auth"))
+		command = WithCommandEnvironment(command, conversationLarkLoginEnvironment(root))
+		cleanupLark, larkErr := prepareConversationLarkLogin(procCtx, root, req.Command.LarkLogin, spec != nil && spec.Profile.Driver == domain.SandboxDriverDocker)
+		if larkErr != nil {
+			return ConversationProcessResult{}, larkErr
+		}
+		if cleanupLogin == nil {
+			cleanupLogin = cleanupLark
+		} else {
+			cleanupModel := cleanupLogin
+			cleanupLogin = func() error { return errors.Join(cleanupModel(), cleanupLark()) }
 		}
 	}
 	nativeArgv := append([]string(nil), command.Argv...)

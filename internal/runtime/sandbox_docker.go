@@ -1411,7 +1411,7 @@ const legacyIsolatedDockerfile = isolatedDockerfileBase + "RUN npm install -g @o
 // IsolatedDockerfile is the platform image recipe. Sandboxes whose Dockerfile
 // is this or the seeded generic-docker one (legacyIsolatedDockerfile) run on
 // AGENTFLOW_ISOLATED_IMAGE instead of building their own image.
-const IsolatedDockerfile = isolatedDockerfileBase + "RUN npm install -g @openai/codex @anthropic-ai/claude-code\nARG CODEBUDDY_PACKAGE=@tencent-ai/codebuddy-code\nRUN if [ -n \"$CODEBUDDY_PACKAGE\" ]; then npm install -g \"$CODEBUDDY_PACKAGE\"; fi\nWORKDIR /workspace\n"
+const IsolatedDockerfile = isolatedDockerfileBase + "RUN npm install -g @openai/codex @anthropic-ai/claude-code\nARG CODEBUDDY_PACKAGE=@tencent-ai/codebuddy-code\nRUN if [ -n \"$CODEBUDDY_PACKAGE\" ]; then npm install -g \"$CODEBUDDY_PACKAGE\"; fi\nARG LARK_CLI_PACKAGE=@larksuite/cli@1.0.85\nRUN npm install -g \"$LARK_CLI_PACKAGE\" && lark-cli --version\nWORKDIR /workspace\n"
 
 func isBuiltInIsolatedDockerfile(dockerfile domain.DockerfileDefinition) bool {
 	return len(dockerfile.Files) == 0 && (dockerfile.Content == IsolatedDockerfile || dockerfile.Content == legacyIsolatedDockerfile)

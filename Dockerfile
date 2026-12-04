@@ -33,10 +33,16 @@ COPY --from=chatbot /src/web/native-chat/ web/native-chat/
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build GOOS=${TARGETOS} GOARCH=${TARGETARCH} bash scripts/build-binaries.sh --platform /out
 FROM node:22-bookworm
 ARG CODEBUDDY_PACKAGE=@tencent-ai/codebuddy-code@2.167.0
-RUN --mount=type=cache,target=/root/.npm apt-get update && apt-get install -y --no-install-recommends ca-certificates git openssh-client bash curl python3 ripgrep \
+ARG LARK_CLI_PACKAGE=@larksuite/cli@1.0.85
+# Optional mirror for builders with slow access to deb.debian.org.
+ARG DEBIAN_MIRROR=
+RUN --mount=type=cache,target=/root/.npm if [ -n "$DEBIAN_MIRROR" ]; then sed -i "s|http://deb.debian.org|$DEBIAN_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
+ && apt-get update && apt-get install -y --no-install-recommends ca-certificates git openssh-client bash curl python3 ripgrep bubblewrap \
  && rm -rf /var/lib/apt/lists/* \
- && npm install -g @openai/codex@0.162.1 @deepseek-ai/dsh@0.2.2-rc.1 @wecom/cli@1.3.4 \
+ && bwrap --version \
+ && npm install -g @openai/codex@0.162.1 @deepseek-ai/dsh@0.2.2-rc.1 @wecom/cli@1.3.4 "$LARK_CLI_PACKAGE" \
  && wecom-cli --version \
+ && lark-cli --version \
  && if [ -n "$CODEBUDDY_PACKAGE" ]; then npm install -g "$CODEBUDDY_PACKAGE"; fi
 # A relocatable Python that sandboxes of images without python3 mount for the
 # native CLI hooks (internal/runtime/toolchain.go). Its terminfo database has
@@ -60,7 +66,9 @@ RUN case "${TARGETARCH:-amd64}" in \
  && /app/python/bin/python3 -c 'import json,urllib.request,ctypes'
 # Keep browser downloads after the cached platform CLI and Python layers.
 # The same image can run as a sidecar with an explicit entrypoint override.
-RUN apt-get update \
+ARG DEBIAN_MIRROR
+RUN if [ -n "$DEBIAN_MIRROR" ]; then sed -i "s|http://deb.debian.org|$DEBIAN_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
+ && apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chromium fonts-noto-cjk fonts-liberation ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 RUN --mount=type=cache,target=/root/.npm npm install -g @playwright/mcp@0.0.83

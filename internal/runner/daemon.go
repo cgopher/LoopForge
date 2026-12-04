@@ -977,6 +977,29 @@ func (d *Daemon) executeInvocation(ctx context.Context, task domain.RunnerTask) 
 			credentialEnv[key] = value
 		}
 	}
+	// Stage the responsible user's lark-cli authorization for this node. LOOP
+	// nodes run with a private HOME, so without this lark-cli would report
+	// not_configured even though the user's conversations can read documents.
+	if inv.LarkLoginUserID > 0 {
+		larkWorkdir := workspace
+		if task.Sandbox != nil && strings.EqualFold(task.Sandbox.Profile.Driver, "docker") {
+			larkWorkdir = "/workspace"
+		}
+		larkEnv, larkCleanup, larkErr := runtime.PrepareRunnerLarkLogin(workspace, larkWorkdir, filepath.Join(d.cfg.DefaultWorkspaceRoot, ".conversations"), inv.LarkLoginUserID, inv.LarkLoginImportHost)
+		if larkErr != nil {
+			return execResult{status: domain.RunnerTaskFailed, errMsg: fmt.Sprintf("prepare lark-cli login: %v", larkErr)}, nil
+		}
+		if larkCleanup != nil {
+			defer func() {
+				if err := larkCleanup(); err != nil {
+					log.Printf("task %s: clean lark-cli login: %v", task.ID, err)
+				}
+			}()
+		}
+		for key, value := range larkEnv {
+			credentialEnv[key] = value
+		}
+	}
 	commandEnv := runtime.CommandEnvironment(prepared.Command)
 	for key, value := range d.taskManagedEnvironment(task) {
 		commandEnv[key] = value
@@ -1478,7 +1501,7 @@ func (d *Daemon) defaultWorkspace(taskID string) string {
 }
 
 // runnerVersion is reported at registration; it matches the module build.
-var runnerVersion = domain.RunnerVersionPrivilegedSandbox
+var runnerVersion = domain.RunnerVersionLoopLarkLogin
 
 // Version returns the runner build version reported at registration.
 func Version() string { return runnerVersion }
