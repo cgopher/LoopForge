@@ -96,7 +96,7 @@ func TestCommandNodeNormalizesToShellScript(t *testing.T) {
 }
 
 func TestOpenRequiresMySQLDSN(t *testing.T) {
-	t.Setenv("AGENTFLOW_MYSQL_DSN", "")
+	clearMySQLEnv(t)
 	s, err := Open("")
 	if err == nil {
 		s.Close()

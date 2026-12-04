@@ -1,0 +1,27 @@
+# Layered on compose.yaml to run the platform against an external MySQL
+# instead of the bundled container:
+#
+#   docker compose -f compose.yaml -f compose.external-db.yaml --profile platform up -d
+#
+# Configure the server in .env (or the environment) with the LOOPFORGE_DB_*
+# variables, or set LOOPFORGE_DB_DSN to a full driver DSN, which wins:
+#
+#   LOOPFORGE_DB_HOST=db.internal
+#   LOOPFORGE_DB_PORT=3306
+#   LOOPFORGE_DB_USER=loopforge
+#   LOOPFORGE_DB_PASSWORD=...
+#   LOOPFORGE_DB_NAME=loopforge
+#
+# The bundled mysql and artifact-migration services are disabled here, so
+# their generated passwords are not needed. Prepare the database yourself: the
+# platform creates missing schema objects on first connect, and
+# existing-installation migrations under migrations/ are explicit SQL applied
+# by the operator.
+services:
+  mysql:
+    # A non-default profile keeps the bundled container out of the default run.
+    profiles: !override ["bundled-db"]
+  artifact-migration:
+    profiles: !override ["bundled-db"]
+  platform:
+    depends_on: !reset []

@@ -1,0 +1,384 @@
+# LoopForge GitLab pipeline.
+#
+# Ports the checks from .github/workflows/platform.yml to GitLab and publishes
+# the image built by the root Dockerfile. The chatbot bundle (web/native-chat)
+# is built once and passed to every Go job, because web/embed.go embeds it.
+#
+# Runner requirements:
+#   - Docker executor with a privileged dind service for the image jobs, or set
+#     DOCKER_HOST to an existing remote builder (as bohrium-core does).
+#   - ~8 GB RAM / 4 CPUs for `go test`; the job parallelism is capped at 4.
+#
+# Branch behavior comes from .deploy-ci.yaml: pushing BRANCH builds an image
+# and, when DEPLOY_HOST is set, deploys the test environment automatically.
+# Every other branch and MR only runs prepare/verify (plus the Dockerfile-only
+# image-mr check). Tags publish a release image and gate production.
+#
+# Optional CI/CD variables (project settings):
+#   GO_IMAGE            Go toolchain image           (default golang:1.26.11-bookworm)
+#   NODE_IMAGE          Node image                   (default node:22-bookworm)
+#   GOPROXY             module proxy                 (default proxy.golang.org,direct)
+#   IMAGE_REPOSITORY    image to push                (default $CI_REGISTRY_IMAGE)
+#   BUILD_PLATFORMS     buildx platforms             (default linux/amd64)
+#   DEPLOY_HOST         test host; enables auto deploy:test
+#   DEPLOY_USER         SSH user                     (default deploy)
+#   DEPLOY_PATH         checkout on the host         (default /opt/loopforge)
+#   DEPLOY_SSH_KEY      private key for the host
+#   DEPLOY_URL          public URL for the environment page
+#   PROD_DEPLOY_HOST    production host; enables deploy:production
+#   PROD_DEPLOY_USER / PROD_DEPLOY_PATH / PROD_DEPLOY_SSH_KEY / PROD_DEPLOY_URL
+#
+# The deploy jobs call `./start.sh pull`, the upgrade path documented in
+# README.md: it refreshes the compose images and applies migration 041 when
+# required. They only appear once the corresponding host variable is set, and
+# that host must already be logged in to IMAGE_REPOSITORY.
+
+include:
+  - local: ".deploy-ci.yaml"
+
+workflow:
+  rules:
+    # One pipeline per MR instead of a branch pipeline plus an MR pipeline.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG
+    # A push to the auto-deploy branch must run even when that branch is the
+    # source of an open MR; otherwise the suppression below would skip the
+    # automatic test deployment.
+    - if: '$CI_COMMIT_BRANCH =~ $BRANCH && $CI_PIPELINE_SOURCE == "push"'
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+stages:
+  - prepare
+  - verify
+  - package
+  - gate
+  - deploy
+
+variables:
+  GO_IMAGE: golang:1.26.11-bookworm
+  NODE_IMAGE: node:22-bookworm
+  # Override with an internal mirror when the runner cannot reach proxy.golang.org.
+  GOPROXY: https://proxy.golang.org,direct
+  GOFLAGS: -mod=readonly
+  GOTOOLCHAIN: local
+  GOCACHE: $CI_PROJECT_DIR/.cache/go-build
+  GOMODCACHE: $CI_PROJECT_DIR/.cache/gomod
+  NPM_CONFIG_CACHE: $CI_PROJECT_DIR/.cache/npm
+  # Image coordinates. IMAGE_REPOSITORY defaults to this project's GitLab
+  # registry; point it at Harbor and set REGISTRY_USER / REGISTRY_PASSWORD to
+  # publish elsewhere.
+  IMAGE_REPOSITORY: $CI_REGISTRY_IMAGE
+  BUILD_PLATFORMS: linux/amd64
+  # dind connection used by every job that talks to Docker.
+  DOCKER_HOST: tcp://docker:2376
+  DOCKER_TLS_CERTDIR: /certs
+  DOCKER_TLS_VERIFY: "1"
+  DOCKER_CERT_PATH: /certs/client
+  DOCKER_BUILDKIT: "1"
+
+default:
+  interruptible: true
+  timeout: 45m
+  retry:
+    max: 2
+    when:
+      - runner_system_failure
+      - stuck_or_timeout_failure
+
+# ---------------------------------------------------------------------------
+# prepare
+# ---------------------------------------------------------------------------
+
+# Builds the Vite bundle embedded by the Go binary and runs its unit tests.
+# Go jobs consume web/native-chat from this job's artifacts.
+frontend:
+  stage: prepare
+  image: $NODE_IMAGE
+  cache:
+    key:
+      files:
+        - chatbot/package-lock.json
+      prefix: npm-chatbot
+    paths:
+      - .cache/npm
+  script:
+    - npm --prefix chatbot ci --include=dev --no-audit --no-fund
+    - npm --prefix chatbot test
+    - npm --prefix chatbot run build
+    - test -f web/native-chat/index.html
+  artifacts:
+    paths:
+      - web/native-chat/
+    expire_in: 1 week
+
+# ---------------------------------------------------------------------------
+# verify
+# ---------------------------------------------------------------------------
+
+.go:
+  image: $GO_IMAGE
+  cache:
+    key:
+      files:
+        - go.sum
+      prefix: go
+    paths:
+      - .cache/go-build/
+      - .cache/gomod/
+    policy: pull-push
+
+go-lint:
+  extends: .go
+  stage: verify
+  needs: [frontend]
+  script:
+    # The repository does not enforce gofmt today, so only the gate GitHub
+    # already runs is blocking here.
+    - go vet ./...
+
+go-test:
+  extends: .go
+  stage: verify
+  needs: [frontend]
+  timeout: 30m
+  before_script:
+    # The native sandbox used by runtime and API tests is bubblewrap on Linux.
+    - apt-get update -qq
+    - DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends bubblewrap >/dev/null
+    - bwrap --version
+  script:
+    - mkdir -p coverage
+    # Browser-driven tests self-skip when Chromium is absent; this mirrors the
+    # non-browser half of the GitHub "platform" workflow.
+    - go test -p=4 -count=1 -timeout=20m -covermode=set -coverpkg=agentflow/internal/... -coverprofile=coverage/go.out ./...
+    - |
+      min="$(tr -d '[:space:]' < scripts/coverage-go.min)"
+      if ! bash scripts/coverage-go.sh --profile coverage/go.out --min "$min"; then
+        # Advisory until the GitLab baseline is green: browser tests are not
+        # run here, so statement coverage is below the GitHub union number.
+        echo "Coverage is below the ${min}% gate; reported but not blocking yet." >&2
+      fi
+  artifacts:
+    when: always
+    paths:
+      - coverage/
+    expire_in: 1 week
+
+webtest:
+  stage: verify
+  image: $NODE_IMAGE
+  needs: []
+  cache:
+    key:
+      files:
+        - webtest/package-lock.json
+      prefix: npm-webtest
+    paths:
+      - .cache/npm
+  script:
+    - npm --prefix webtest ci --no-audit --no-fund
+    - npm --prefix webtest run coverage
+  artifacts:
+    when: always
+    paths:
+      - webtest/coverage/
+    expire_in: 1 week
+
+# Files staged for the public mirror must not contain credentials or private
+# infrastructure identifiers. This runs on every pipeline and blocks.
+policy:
+  stage: verify
+  image: python:3.12-bookworm
+  needs: []
+  script:
+    - python3 scripts/check-public.py
+
+# Downloads a pinned gitleaks release. Advisory for now, because the download
+# depends on github.com being reachable from the runner.
+secrets:
+  stage: verify
+  image: python:3.12-bookworm
+  needs: []
+  allow_failure: true
+  script:
+    - bash scripts/scan-secrets.sh
+
+# ---------------------------------------------------------------------------
+# package
+# ---------------------------------------------------------------------------
+
+.docker:
+  stage: package
+  image: docker:27-cli
+  services:
+    - name: docker:27-dind
+  before_script:
+    - |
+      for attempt in $(seq 1 60); do
+        docker info >/dev/null 2>&1 && break
+        sleep 1
+      done
+      docker info >/dev/null 2>&1 || {
+        echo "Docker daemon did not become ready" >&2
+        exit 1
+      }
+
+# Validate Dockerfile changes on the MR without publishing anything.
+image-mr:
+  extends: .docker
+  stage: package
+  needs: [go-lint, go-test, webtest]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - Dockerfile
+        - .dockerignore
+        - scripts/build-binaries.sh
+        - scripts/image-commit.sh
+        - internal/runtime/browser_assets/**
+  script:
+    - docker build
+        -f "$DOCKERFILE_DIR/Dockerfile"
+        --build-arg LOOPFORGE_COMMIT=$CI_COMMIT_SHA
+        --tag "loopforge-ci:$CI_COMMIT_SHORT_SHA"
+        .
+
+# Publish sha-<commit> for pushes to BRANCH (from .deploy-ci.yaml) and the
+# release tag for every tag. Other branches stay validation-only.
+image-release:
+  extends: .docker
+  stage: package
+  needs: [go-lint, go-test, webtest, policy]
+  interruptible: false
+  resource_group: image-release
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: '$CI_COMMIT_BRANCH =~ $BRANCH'
+  script:
+    - |
+      image="${IMAGE_REPOSITORY:-$CI_REGISTRY_IMAGE}"
+      test -n "$image" || { echo "Set IMAGE_REPOSITORY or enable the container registry" >&2; exit 1; }
+      registry="${image%%/*}"
+      user="${REGISTRY_USER:-$CI_REGISTRY_USER}"
+      password="${REGISTRY_PASSWORD:-$CI_REGISTRY_PASSWORD}"
+      tag="${CI_COMMIT_TAG:-sha-${CI_COMMIT_SHORT_SHA}}"
+      printf '%s' "$password" | docker login --username "$user" --password-stdin "$registry"
+      tags="--tag ${image}:${tag}"
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+        tags="$tags --tag ${image}:latest"
+      fi
+      docker buildx create --use --name loopforge-ci --driver docker-container >/dev/null 2>&1 \
+        || docker buildx use loopforge-ci
+      docker buildx build \
+        -f "$DOCKERFILE_DIR/Dockerfile" \
+        --platform "$BUILD_PLATFORMS" \
+        --build-arg "LOOPFORGE_COMMIT=$CI_COMMIT_SHA" \
+        --build-arg "LOOPFORGE_RELEASE_VERSION=$CI_COMMIT_TAG" \
+        ${tags} \
+        --push .
+      echo "Pushed ${image}:${tag}"
+
+# ---------------------------------------------------------------------------
+# gate
+# ---------------------------------------------------------------------------
+
+# A release tag must point at a commit that is merged into CHECK and contains
+# CHECK's latest commit. This mirrors bohrium-core's tag gate.
+check-branch:
+  stage: gate
+  image: alpine:3.20
+  needs: [image-release]
+  rules:
+    - if: $CI_COMMIT_TAG
+  variables:
+    GIT_DEPTH: "0"
+  before_script:
+    - apk add --no-cache git
+  script:
+    - git fetch origin "$CHECK"
+    - current="$(git rev-parse HEAD)"
+    - target="$(git rev-parse "origin/$CHECK")"
+    - 'echo "Tag commit: $current"'
+    - 'echo "$CHECK: $target"'
+    - |
+      if ! git merge-base --is-ancestor "$current" "$target"; then
+        echo "Tag commit is not merged into $CHECK" >&2
+        exit 1
+      fi
+      if ! git merge-base --is-ancestor "$target" "$current"; then
+        echo "Tag commit does not contain the latest $CHECK commit" >&2
+        exit 1
+      fi
+
+# ---------------------------------------------------------------------------
+# deploy
+# ---------------------------------------------------------------------------
+
+# Automatic on a push to BRANCH; requires DEPLOY_HOST (and the other DEPLOY_*
+# variables) to be configured.
+deploy:test:
+  stage: deploy
+  image: alpine:3.20
+  needs: [image-release]
+  interruptible: false
+  resource_group: deploy-test
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ $BRANCH && $CI_PIPELINE_SOURCE == "push" && $DEPLOY_HOST'
+      when: on_success
+  environment:
+    name: "$PROJECT_NAME"
+    url: $DEPLOY_URL
+  before_script:
+    - apk add --no-cache openssh-client
+  script:
+    - test -n "$DEPLOY_SSH_KEY" || { echo "DEPLOY_SSH_KEY is not set" >&2; exit 1; }
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    # Accept either a file-type variable (a path) or the key text itself.
+    - |
+      if [ -f "$DEPLOY_SSH_KEY" ]; then
+        tr -d '\r' < "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+      else
+        printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/id_deploy
+      fi
+      chmod 600 ~/.ssh/id_deploy
+    - ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+    - |
+      image="${IMAGE_REPOSITORY:-$CI_REGISTRY_IMAGE}"
+      tag="sha-${CI_COMMIT_SHORT_SHA}"
+      ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes \
+        "${DEPLOY_USER:-deploy}@${DEPLOY_HOST}" \
+        "cd '${DEPLOY_PATH:-/opt/loopforge}' && LOOPFORGE_IMAGE='${image}:${tag}' ./start.sh pull"
+
+deploy:production:
+  stage: deploy
+  image: alpine:3.20
+  needs: [image-release, check-branch]
+  when: manual
+  interruptible: false
+  resource_group: deploy-production
+  rules:
+    - if: $CI_COMMIT_TAG && $PROD_DEPLOY_HOST
+      when: manual
+  environment:
+    name: production
+    url: $PROD_DEPLOY_URL
+  before_script:
+    - apk add --no-cache openssh-client
+  script:
+    - test -n "$PROD_DEPLOY_SSH_KEY" || { echo "PROD_DEPLOY_SSH_KEY is not set" >&2; exit 1; }
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    - |
+      if [ -f "$PROD_DEPLOY_SSH_KEY" ]; then
+        tr -d '\r' < "$PROD_DEPLOY_SSH_KEY" > ~/.ssh/id_deploy
+      else
+        printf '%s\n' "$PROD_DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/id_deploy
+      fi
+      chmod 600 ~/.ssh/id_deploy
+    - ssh-keyscan -H "$PROD_DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+    - |
+      image="${IMAGE_REPOSITORY:-$CI_REGISTRY_IMAGE}"
+      ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes \
+        "${PROD_DEPLOY_USER:-deploy}@${PROD_DEPLOY_HOST}" \
+        "cd '${PROD_DEPLOY_PATH:-/opt/loopforge}' && LOOPFORGE_IMAGE='${image}:${CI_COMMIT_TAG}' ./start.sh pull"

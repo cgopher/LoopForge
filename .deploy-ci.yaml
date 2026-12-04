@@ -1,0 +1,31 @@
+# Deployment profile included by .gitlab-ci.yml.
+#
+# A push to BRANCH (a regular expression matched with =~) builds an image and,
+# when DEPLOY_HOST is configured, deploys the test environment automatically.
+# Other branches and merge requests only run the prepare/verify jobs. Tags
+# publish a release image; deploy:production stays manual and is gated by
+# CHECK.
+#
+# Keep this file free of credentials: registry and SSH secrets belong in the
+# project's CI/CD variables.
+
+variables:
+  # Branch (regex, not a literal) whose pushes auto-build and auto-deploy test.
+  # Change it to target another branch, for example "^release/.*$" or
+  # "feature/.*". Anchors are recommended so "main" does not also match
+  # "domain-refactor".
+  BRANCH: "^main$"
+
+  # Environment name used by deploy:test.
+  PROJECT_NAME: "test"
+
+  # Branch a release tag must be merged into (and must contain) before the
+  # manual production deploy is offered.
+  CHECK: "main"
+
+  # Directory containing the Dockerfile, relative to the repository root.
+  DOCKERFILE_DIR: "."
+
+  # The reference pipeline's COVER switch built a separate cover image.
+  # LoopForge does not need one: go-test always collects coverage and reports
+  # it, so the switch is intentionally not ported.

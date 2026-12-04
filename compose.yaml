@@ -5,8 +5,8 @@ services:
     environment:
       MYSQL_DATABASE: loopforge
       MYSQL_USER: loopforge
-      MYSQL_PASSWORD: ${LOOPFORGE_DB_PASSWORD:?Run scripts/configure.sh first}
-      MYSQL_ROOT_PASSWORD: ${LOOPFORGE_DB_ROOT_PASSWORD:?Run scripts/configure.sh first}
+      MYSQL_PASSWORD: ${LOOPFORGE_DB_PASSWORD:-}
+      MYSQL_ROOT_PASSWORD: ${LOOPFORGE_DB_ROOT_PASSWORD:-}
     command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     ports:
       - "127.0.0.1:${LOOPFORGE_MYSQL_PORT:-33315}:3306"
@@ -25,7 +25,7 @@ services:
     command:
       - exec mysql -h mysql -u loopforge loopforge < /migrations/042_run_artifacts_content_mediumtext.sql
     environment:
-      MYSQL_PWD: ${LOOPFORGE_DB_PASSWORD:?Run scripts/configure.sh first}
+      MYSQL_PWD: ${LOOPFORGE_DB_PASSWORD:-}
     volumes:
       - type: bind
         source: ./migrations/042_run_artifacts_content_mediumtext.sql
@@ -53,7 +53,17 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       AGENTFLOW_HTTP_PORT: 8080
-      AGENTFLOW_MYSQL_DSN: loopforge:${LOOPFORGE_DB_PASSWORD}@tcp(mysql:3306)/loopforge
+      # MySQL connection. The bundled service is the default; point the
+      # LOOPFORGE_DB_* variables at an external server together with
+      # compose.external-db.yaml, or set LOOPFORGE_DB_DSN to a full driver DSN,
+      # which wins over the discrete values. The platform process reads the
+      # AGENTFLOW_MYSQL_* names translated here (see docs/deployment.md).
+      AGENTFLOW_MYSQL_DSN: ${LOOPFORGE_DB_DSN:-}
+      AGENTFLOW_MYSQL_HOST: ${LOOPFORGE_DB_HOST:-mysql}
+      AGENTFLOW_MYSQL_PORT: ${LOOPFORGE_DB_PORT:-3306}
+      AGENTFLOW_MYSQL_USER: ${LOOPFORGE_DB_USER:-loopforge}
+      AGENTFLOW_MYSQL_PASSWORD: ${LOOPFORGE_DB_PASSWORD:-}
+      AGENTFLOW_MYSQL_DATABASE: ${LOOPFORGE_DB_NAME:-loopforge}
       AGENTFLOW_SESSION_SECRET: ${AGENTFLOW_SESSION_SECRET:?Run scripts/configure.sh first}
       AGENTFLOW_PROJECT_CREDENTIAL_KEY: ${AGENTFLOW_PROJECT_CREDENTIAL_KEY:-}
       AGENTFLOW_AUTH_REQUIRED: "true"

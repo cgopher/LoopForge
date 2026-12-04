@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -239,25 +238,15 @@ func newStore(db *gorm.DB) *Store {
 	return s
 }
 
-// Open connects the store to MySQL, which is where all state lives. An empty
-// DSN is a configuration error, not a reason to invent state somewhere else.
+// Open connects the store to MySQL, which is where all state lives. The DSN
+// comes from the explicit argument, AGENTFLOW_MYSQL_DSN or the discrete
+// AGENTFLOW_MYSQL_* variables (see resolveMySQLDSN); no connection
+// configuration is a configuration error, not a reason to invent state
+// somewhere else.
 func Open(dsn string) (*Store, error) {
-	dsn = strings.TrimSpace(dsn)
-	if dsn == "" {
-		dsn = strings.TrimSpace(os.Getenv("AGENTFLOW_MYSQL_DSN"))
-	}
-	if dsn == "" {
-		return nil, errors.New("AGENTFLOW_MYSQL_DSN 未配置：MySQL 是唯一数据源，缺少 DSN 时拒绝启动")
-	}
-	if !strings.Contains(dsn, "charset=") {
-		if strings.Contains(dsn, "?") {
-			dsn += "&charset=utf8mb4&collation=utf8mb4_unicode_ci"
-		} else {
-			dsn += "?charset=utf8mb4&collation=utf8mb4_unicode_ci"
-		}
-	}
-	if !strings.Contains(dsn, "parseTime=") {
-		dsn += "&parseTime=true&loc=UTC"
+	dsn, err := resolveMySQLDSN(dsn)
+	if err != nil {
+		return nil, err
 	}
 	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{TranslateError: true, Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {

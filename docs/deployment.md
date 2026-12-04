@@ -31,7 +31,7 @@ A conversation workspace on a custom Dockerfile without Node.js, npm or Python 3
 
 Stop the foreground service with Ctrl-C. Start it again with the same command. MySQL data stays in its Compose volume. `docker compose stop mysql` stops the database without deleting it.
 
-Use `AGENTFLOW_MYSQL_DSN` for your own MySQL deployment. A fresh account command or server connection creates missing schema objects. Apply existing-installation data migrations individually after reviewing their prerequisites; do not blindly replay all historical migrations against a new database.
+Set `AGENTFLOW_MYSQL_DSN` to connect a native process to your own MySQL. When it is empty, the discrete `AGENTFLOW_MYSQL_HOST` (default `127.0.0.1`), `AGENTFLOW_MYSQL_PORT` (default `3306`), `AGENTFLOW_MYSQL_USER` (default `loopforge`), `AGENTFLOW_MYSQL_PASSWORD` and `AGENTFLOW_MYSQL_DATABASE` (default `loopforge`) variables are combined into one; the `-mysql-dsn` flag wins over both. See [External MySQL](#external-mysql) for the Compose equivalent. A fresh account command or server connection creates missing schema objects. Apply existing-installation data migrations individually after reviewing their prerequisites; do not blindly replay all historical migrations against a new database.
 
 ## Choosing an executor
 
@@ -65,6 +65,29 @@ The installer checks Docker, Compose, Python 3 and curl. It offers to install mi
 Run it as the installation owner, including an ordinary Linux user. If that user cannot access Docker directly, the installer validates sudo and uses `sudo -n docker` consistently for Compose, schema installation and seeds. Before each operation it checks whether sudo credentials expired during a long build, prompting again in a terminal or failing with instructions in unattended mode. It does not require adding the user to the Docker group or logging out. For unattended installations run `sudo -v` first; `LOOPFORGE_YES=1` accepts installation prompts but does not bypass operating-system permissions. Without sudo or Docker access it fails immediately with instructions. Rootless Docker uses its active context's Unix socket; remote Docker contexts need a separately configured deployment because sandbox workspaces are local bind mounts.
 
 `compose.yaml` is the published-image stack and never builds: `./start.sh`, `scripts/install.sh` and a plain `docker compose --profile platform up` all pull the GHCR release pinned there (currently `ghcr.io/tencent/loopforge:0.4.3`). The pin matches the checkout's migrations and seeds, so check out a release tag when you install. Set `LOOPFORGE_IMAGE` (for example to an `@sha256:` digest) only to override it; a value saved in `.env` takes precedence over later pin changes.
+
+### External MySQL
+
+The published Compose stack starts a bundled `mysql` service by default. To use an existing MySQL server instead, point the `LOOPFORGE_DB_*` variables at it in `.env` (or the environment) and layer the override file:
+
+```bash
+# .env
+LOOPFORGE_DB_HOST=db.internal
+LOOPFORGE_DB_PORT=3306
+LOOPFORGE_DB_USER=loopforge
+LOOPFORGE_DB_PASSWORD=...
+LOOPFORGE_DB_NAME=loopforge
+```
+
+```bash
+docker compose -f compose.yaml -f compose.external-db.yaml --profile platform up -d
+```
+
+Compose translates those into the platform process variables `AGENTFLOW_MYSQL_HOST`, `AGENTFLOW_MYSQL_PORT`, `AGENTFLOW_MYSQL_USER`, `AGENTFLOW_MYSQL_PASSWORD` and `AGENTFLOW_MYSQL_DATABASE`; `LOOPFORGE_DB_DSN` supplies a full go-sql-driver DSN and wins over all of them. The `AGENTFLOW_MYSQL_DSN` value that `scripts/configure.sh` writes is the native (non-Compose) setting and is not passed into the container.
+
+`compose.external-db.yaml` keeps the bundled `mysql` and the `artifact-migration` service out of the run, so their generated passwords are not required. Prepare the database yourself: the platform creates missing tables, columns and indexes on first connect, while schema baselines and data migrations under `migrations/` are explicit SQL you review and apply (an upgrade applies sandbox migration 041 itself before the platform starts; see the release notes for the rest). An unreachable server fails startup instead of falling back to another datasource. Keep `LOOPFORGE_DB_PASSWORD` and `AGENTFLOW_PROJECT_CREDENTIAL_KEY` with your database backups.
+
+`./start.sh` and `scripts/install.sh` own the bundled-database lifecycle (schema extensions, seeds and the sandbox migration preflight), so an external deployment starts the platform with the Compose command above instead. Migration `042_run_artifacts_content_mediumtext.sql` still has to be applied to that server when upgrading an installation that predates it.
 
 To upgrade, update the checkout first, apply any manual migrations required by the release, then refresh the containers. The Compose upgrade applies sandbox migration 041 before starting the platform when needed. See [Migrating existing sandboxes to inline assets](#migrating-existing-sandboxes-to-inline-assets).
 
